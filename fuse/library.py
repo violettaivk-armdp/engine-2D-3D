@@ -56,6 +56,7 @@ def destroy(rt, inst):
 @action("set_position", "переместить в", "instance", "obj:type", "x:number", "y:number")
 def set_position(rt, inst, x, y):
     inst.x, inst.y = bounded(x), bounded(y)
+    rt._update_attachments(inst)
 
 
 @action("set_velocity", "задать скорость", "instance", "obj:type", "vx:number", "vy:number")
@@ -65,7 +66,8 @@ def set_velocity(rt, inst, vx, vy):
 
 @action("set_size", "задать размер", "instance", "obj:type", "w:number", "h:number")
 def set_size(rt, inst, w, h):
-    inst.w, inst.h = max(bounded(w, 1e4), 0.0), max(bounded(h, 1e4), 0.0)
+    inst.w, inst.h = max(bounded(w, 1e4), 1.0), max(bounded(h, 1e4), 1.0)
+    rt._update_attachments(inst)
 
 
 @action("set_text", "задать текст", "instance", "obj:type", "text:string")
@@ -138,6 +140,7 @@ def respawn_at(rt, sel, obj, point_type):
             rt.objects[obj].append(inst)
         if inst in dead:
             dead.remove(inst)
+    rt._update_attachments()
 
 
 @action("attach_to", "прикрепить к объекту", "global",
@@ -181,11 +184,13 @@ def set_transform(rt, inst, x, y, w, h, angle):
     inst.x, inst.y = bounded(x), bounded(y)
     inst.w, inst.h = max(bounded(w, 1e4), 1.0), max(bounded(h, 1e4), 1.0)
     inst.angle = bounded(angle, 360000.0) % 360.0
+    rt._update_attachments(inst)
 
 
 @action("set_angle", "задать угол", "instance", "obj:type", "angle:number")
 def set_angle(rt, inst, angle):
     inst.angle = bounded(angle, 360000.0) % 360.0
+    rt._update_attachments(inst)
 
 
 @action("set_scale", "задать масштаб", "instance",
@@ -194,11 +199,13 @@ def set_scale(rt, inst, scale_x, scale_y):
     sx, sy = max(bounded(scale_x, 1000.0), 0.01), max(bounded(scale_y, 1000.0), 0.01)
     inst.w = min(inst.initial_size[0] * sx, 10000.0)
     inst.h = min(inst.initial_size[1] * sy, 10000.0)
+    rt._update_attachments(inst)
 
 
 @action("rotate_by", "повернуть на", "instance", "obj:type", "angle:number")
 def rotate_by(rt, inst, angle):
     inst.angle = (inst.angle + bounded(angle, 360000.0)) % 360.0
+    rt._update_attachments(inst)
 
 
 @action("play_sound", "звук", "global", "freq:number", "ms:number")
