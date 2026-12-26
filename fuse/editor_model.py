@@ -1,0 +1,304 @@
+"""Все изменения проекта идут отсюда: один путь для undo, перекомпиляции и тестов."""
+import copy
+
+from .compiler import compile_rules, group_names, scene_names
+from .project import ProjectError, check_name
+from .registry import ACTIONS, BEHAVIORS, CONDITIONS, TRIGGERS
+
+
+class EditorModel:
+    def __init__(self, data):
+        self.data = data
+        self.undo_stack, self.redo_stack = [], []
+        self.listeners = []
+        self.errors = compile_rules(data)[1]
+
+    def _changed(self):
+        self.errors = compile_rules(self.data)[1]
+        for listener in self.listeners:
+            listener(self.data)
+
+    def _snapshot(self):
+        # Снимок целиком вместо обратных команд: проект мал, а ошибиться негде
+        self.undo_stack = self.undo_stack[-99:] + [copy.deepcopy(self.data)]
+        self.redo_stack.clear()
+
+    def _swap(self, source, target):
+        if source:
+            target.append(self.data)
+            self.data = source.pop()
+            self._changed()
+
+    def undo(self):
+        self._swap(self.undo_stack, self.redo_stack)
+
+    def redo(self):
+        self._swap(self.redo_stack, self.undo_stack)
+
+    def add_type(self, name):
+        check_name(name)
+        if name in self.data["types"] or name in self.data["variables"]:
+            raise ProjectError(f"имя «{name}» занято")
+        self._snapshot()
+        self.data["types"][name] = {"w": 32, "h": 32, "color": [90, 170, 255], "shape": "rect",
+                                    "behaviors": {}, "vars": {}}
+        self._changed()
+
+    def set_type(self, name, key, value):
+        self._snapshot()
+        self.data["types"][name][key] = value
+        self._changed()
+
+    def toggle_behavior(self, name, behavior):
+        if behavior not in BEHAVIORS:
+            raise ProjectError(f"нет поведения «{behavior}»")
+        self._snapshot()
+        behaviors = self.data["types"][name]["behaviors"]
+        if behaviors.pop(behavior, None) is None:
+            behaviors[behavior] = {}
+        self._changed()
+
+    def _add_named(self, table, text):
+        name, _, raw = text.partition("=")
+        name, raw = check_name(name.strip()), raw.strip()
+        if name in self.data["types"]:
+            raise ProjectError(f"имя «{name}» занято")
+        try:
+            value = float(raw or 0)
+        except ValueError:
+            value = raw.strip("\"'")
+        self._snapshot()
+        table()[name] = value
+        self._changed()
+
+    def add_variable(self, text):
+        self._add_named(lambda: self.data["variables"], text)
+
+    def add_type_var(self, type_name, text):
+        self._add_named(lambda: self.data["types"][type_name]["vars"], text)
+
+    def add_instance(self, type_name, x, y, scene="main"):
+        self._snapshot()
+        item = {"type": type_name, "x": x, "y": y}
+        if scene != "main":
+            item["scene"] = scene
+        self.data["instances"].append(item)
+        self._changed()
+
+    def scenes(self):
+        return scene_names(self.data)
+
+    def world(self, scene):
+        return self.data.get("scenes", {}).get(scene, {}).get("world", self.data["size"])
+
+    def add_scene(self, name):
+        name = check_name(name.strip())
+        if name in self.scenes():
+            raise ProjectError(f"сцена «{name}» уже есть")
+        self._snapshot()
+        self.data.setdefault("scenes", {})[name] = {}
+        self._changed()
+
+    def set_world(self, scene, axis, value):
+        world = list(self.world(scene))
+        # Мир не меньше экрана: иначе камере нечего показывать
+        world[axis] = int(min(max(float(value), self.data["size"][axis]), 20000))
+        self._snapshot()
+        self.data.setdefault("scenes", {}).setdefault(scene, {})["world"] = world
+        self._changed()
+
+    def set_behavior_prop(self, type_name, behavior, prop, value):
+        value = float(value)
+        self._snapshot()
+        self.data["types"][type_name]["behaviors"][behavior][prop] = value
+        self._changed()
+
+    def add_function(self, text):
+        """«имя» или «имя(урон, подпись:text)»: тип параметра по умолчанию — число."""
+        name, _, rest = text.strip().partition("(")
+        name = check_name(name.strip())
+        if name in self.data.get("functions", {}):
+            raise ProjectError(f"функция «{name}» уже есть")
+        params = []
+        for part in rest.rstrip(") ").split(",") if rest.strip(") ") else []:
+            param, _, kind = part.partition(":")
+            kind = kind.strip() or "number"
+            if kind not in ("number", "text", "string"):
+                raise ProjectError(f"тип параметра: number или text, а не «{kind}»")
+            param = check_name(param.strip())
+            if param in [p for p, _ in params]:
+                raise ProjectError(f"параметр «{param}» повторяется")
+            params.append([param, "number" if kind == "number" else "string"])
+        self._snapshot()
+        self.data.setdefault("functions", {})[name] = {"params": params}
+        self.data["rules"].append({"id": self._next_id(), "when": {"op": "function", "args": [name]},
+                                   "if": [], "do": [], "else": [], "sub": []})
+        self._changed()
+
+    def params(self, spec, args):
+        """Параметры действия; у вызова функции они зависят от выбранной функции."""
+        if spec.op != "call":
+            return spec.params
+        target = self.data.get("functions", {}).get(args[0] if args else "", {"params": []})
+        return spec.params + tuple((n, t) for n, t in target["params"])
+
+    def call_args(self, name):
+        params = self.data.get("functions", {}).get(name, {"params": []})["params"]
+        return [name] + ["0" if t == "number" else '""' for _, t in params]
+
+    def move_rule(self, rule_id, step):
+        rule, siblings = self.find_rule(rule_id)
+        index = siblings.index(rule)
+        if 0 <= index + step < len(siblings):
+            self._snapshot()
+            rule, siblings = self.find_rule(rule_id)
+            siblings.insert(index + step, siblings.pop(index))
+            self._changed()
+
+    def duplicate_rule(self, rule_id):
+        self._snapshot()
+        rule, siblings = self.find_rule(rule_id)
+        clone = copy.deepcopy(rule)
+        number = int(self._next_id()[1:])
+        stack = [clone]
+        while stack:
+            item = stack.pop(0)
+            item["id"], number = f"r{number}", number + 1
+            stack += item.get("sub", [])
+        siblings.insert(siblings.index(rule) + 1, clone)
+        self._changed()
+
+    def set_rule_key(self, rule_id, key, value):
+        """group или scene правила; пустое значение убирает ключ."""
+        value = str(value).strip()
+        if value and key == "group":
+            check_name(value)
+        self._snapshot()
+        rule = self.find_rule(rule_id)[0]
+        if value:
+            rule[key] = value
+        else:
+            rule.pop(key, None)
+        self._changed()
+
+    def move_instance(self, index, x, y, record=True):
+        if record:
+            self._snapshot()
+        self.data["instances"][index].update(x=x, y=y)
+        self._changed()
+
+    def delete_instance(self, index):
+        self._snapshot()
+        del self.data["instances"][index]
+        self._changed()
+
+    def find_rule(self, rule_id, rules=None):
+        rules = self.data["rules"] if rules is None else rules
+        for rule in rules:
+            if rule["id"] == rule_id:
+                return rule, rules
+            found = self.find_rule(rule_id, rule.get("sub", []))
+            if found:
+                return found
+        return None
+
+    def _next_id(self):
+        def numbers(rules):
+            for r in rules:
+                if r["id"][1:].isdigit():
+                    yield int(r["id"][1:])
+                yield from numbers(r.get("sub", []))
+        return f"r{max(numbers(self.data['rules']), default=0) + 1}"
+
+    def add_rule(self, parent=None):
+        self._snapshot()
+        rule = {"id": self._next_id(), "if": [], "do": [], "else": [], "sub": []}
+        target = self.data["rules"] if parent is None else self.find_rule(parent)[0]["sub"]
+        target.append(rule)
+        self._changed()
+        return rule["id"]
+
+    def remove_rule(self, rule_id):
+        self._snapshot()
+        rule, siblings = self.find_rule(rule_id)
+        siblings.remove(rule)
+        self._changed()
+
+    def defaults(self, spec, values=()):
+        """Новое условие сразу валидно, насколько это возможно: меньше красных ошибок."""
+        types = list(self.data["types"])
+        if spec.requires:
+            types = [t for t in types if spec.requires in self.data["types"][t]["behaviors"]] or types
+        result = list(values)
+        if spec.op == "call" and not result:
+            return self.call_args(next(iter(self.data.get("functions", {})), ""))
+        if spec.op == "wait":
+            return ["1"]
+        for index, (_, kind) in enumerate(spec.params[len(result):], len(result)):
+            if kind == "type":
+                unused = [t for t in types if t not in result] or types
+                result.append(unused[0] if unused else "")
+            else:
+                choices = self.choices(kind, result)
+                if choices:
+                    result.append(choices[0])
+                else:
+                    result.append({"number": "0", "seconds": "1", "string": '""', "bool": "True",
+                                   "signal": "event", "ivalue": "0", "gvalue": "0"}.get(kind, ""))
+        return result
+
+    def choices(self, kind, args):
+        """Значения, которые редактор листает по клику вместо набора с клавиатуры."""
+        if kind == "type":
+            return list(self.data["types"])
+        if kind == "var":
+            return list(self.data["variables"])
+        if kind == "key":
+            return ["jump", "left", "right", "up", "down"]
+        if kind == "effect":
+            return ["grayscale", "crt", "none"]
+        if kind == "func":
+            return list(self.data.get("functions", {}))
+        if kind == "scene":
+            return self.scenes()
+        if kind == "group":
+            return group_names(self.data)
+        if kind == "ivar" and args:
+            return list(self.data["types"].get(args[0], {}).get("vars", {}))
+        return None
+
+    def set_trigger(self, rule_id, op):
+        self._snapshot()
+        rule = self.find_rule(rule_id)[0]
+        if op == "tick":
+            rule.pop("when", None)
+        else:
+            rule["when"] = {"op": op, "args": self.defaults(TRIGGERS[op])}
+        self._changed()
+
+    def add_item(self, rule_id, section, op):
+        table = CONDITIONS if section == "if" else ACTIONS
+        self._snapshot()
+        items = self.find_rule(rule_id)[0].setdefault(section, [])
+        items.append({"op": op, "args": self.defaults(table[op])})
+        self._changed()
+
+    def set_arg(self, rule_id, section, index, arg, value):
+        self._snapshot()
+        rule = self.find_rule(rule_id)[0]
+        item = rule["when"] if section == "when" else rule[section][index]
+        item["args"][arg] = value
+        if item.get("op") == "call" and arg == 0:
+            item["args"] = self.call_args(value)  # у другой функции другие параметры
+        self._changed()
+
+    def toggle_not(self, rule_id, index):
+        self._snapshot()
+        item = self.find_rule(rule_id)[0]["if"][index]
+        item["not"] = not item.get("not")
+        self._changed()
+
+    def remove_item(self, rule_id, section, index):
+        self._snapshot()
+        del self.find_rule(rule_id)[0][section][index]
+        self._changed()

@@ -1,0 +1,170 @@
+"""Базовый словарь правил. Пользовательские расширения выглядят точно так же."""
+import math
+
+from .registry import action, condition, function, trigger
+from .world import overlap
+
+def bounded(v, limit=1e7):
+    """inf/NaN из переполнения уронили бы пространственную сетку."""
+    return max(-limit, min(v, limit)) if v == v else 0.0
+
+
+trigger("tick", "каждый тик")
+trigger("start", "при старте")
+trigger("pressed", "нажата кнопка", "key:key")
+trigger("every", "каждые N секунд", "seconds:seconds")
+trigger("signal", "получен сигнал", "name:signal")
+trigger("tap", "нажат объект", "obj:type")
+trigger("function", "вызвана функция", "name:func")
+
+
+@condition("overlaps", "касается", "pair", "a:type", "b:type")
+def overlaps(a, b):
+    return overlap(a, b)
+
+
+@condition("where", "отобрать где", "filter", "obj:type", "test:bool")
+def where(rt, inst, test):
+    return test
+
+
+@condition("on_floor", "стоит на опоре", "filter", "obj:type", requires="platform")
+def on_floor(rt, inst):
+    return inst.on_floor
+
+
+@condition("check", "верно что", "global", "test:bool")
+def check(rt, test):
+    return test
+
+
+@condition("key_down", "удерживается", "global", "key:key")
+def key_down(rt, key):
+    return rt.input.down(key)
+
+
+@condition("once", "один раз при наступлении", "global")
+def once(rt):
+    raise NotImplementedError("компилируется в rt.once: нужно место в дереве правил")
+
+
+@action("destroy", "уничтожить", "instance", "obj:type")
+def destroy(rt, inst):
+    inst.alive = False
+
+
+@action("set_position", "переместить в", "instance", "obj:type", "x:number", "y:number")
+def set_position(rt, inst, x, y):
+    inst.x, inst.y = bounded(x), bounded(y)
+
+
+@action("set_velocity", "задать скорость", "instance", "obj:type", "vx:number", "vy:number")
+def set_velocity(rt, inst, vx, vy):
+    inst.vx, inst.vy = bounded(vx, 2e4), bounded(vy, 2e4)
+
+
+@action("set_size", "задать размер", "instance", "obj:type", "w:number", "h:number")
+def set_size(rt, inst, w, h):
+    inst.w, inst.h = max(bounded(w, 1e4), 0.0), max(bounded(h, 1e4), 0.0)
+
+
+@action("set_text", "задать текст", "instance", "obj:type", "text:string")
+def set_text(rt, inst, text):
+    inst.text = text[:2000]
+
+
+@action("set_var", "переменная объекта =", "instance", "obj:type", "var:ivar", "value:ivalue")
+def set_var(rt, inst, var, value):
+    inst.vars[var] = value[:2000] if isinstance(value, str) else value
+
+
+@action("add_var", "переменная объекта +=", "instance", "obj:type", "var:ivar", "value:number")
+def add_var(rt, inst, var, value):
+    inst.vars[var] += value
+
+
+@action("set_global", "присвоить", "global", "var:var", "value:gvalue")
+def set_global(rt, sel, var, value):
+    rt.vars[var] = value[:2000] if isinstance(value, str) else value
+
+
+@action("add_global", "прибавить", "global", "var:var", "value:number")
+def add_global(rt, sel, var, value):
+    rt.vars[var] += value
+
+
+@action("spawn", "создать", "global", "obj:type", "x:number", "y:number")
+def spawn(rt, sel, obj, x, y):
+    inst = rt.spawn(obj, bounded(x), bounded(y))
+    if inst:
+        # Созданный становится выбранным: следующие действия настраивают именно его
+        sel[obj] = [inst]
+
+
+@action("play_sound", "звук", "global", "freq:number", "ms:number")
+def play_sound(rt, sel, freq, ms):
+    if rt.audio:
+        rt.audio.tone(freq, ms)
+
+
+@action("set_effect", "эффект экрана", "global", "effect:effect", "strength:number")
+def set_effect(rt, sel, effect, strength):
+    rt.effect = (effect, min(max(strength, 0.0), 1.0))
+
+
+@action("emit", "послать сигнал", "global", "name:signal")
+def emit(rt, sel, name):
+    # Выборка едет вместе с сигналом: обработчик знает, о каких объектах речь
+    rt.signals.append((name, dict(sel)))
+
+
+@action("restart", "перезапустить уровень", "global")
+def restart(rt, sel):
+    rt.restart_requested = True
+
+
+# wait и call разворачивает компилятор: им нужен доступ к дереву правил
+action("wait", "подождать (сек)", "global", "seconds:number")(None)
+action("call", "вызвать функцию", "global", "name:func")(None)
+
+
+@action("go_scene", "перейти на сцену", "global", "name:scene")
+def go_scene(rt, sel, name):
+    rt.next_scene = name
+
+
+@action("group_on", "включить группу", "global", "name:group")
+def group_on(rt, sel, name):
+    rt.off.discard(name)
+
+
+@action("group_off", "выключить группу", "global", "name:group")
+def group_off(rt, sel, name):
+    rt.off.add(name)
+
+
+@action("save_vars", "сохранить прогресс", "global")
+def save_vars(rt, sel):
+    rt.save()
+
+
+@action("load_vars", "загрузить прогресс", "global")
+def load_vars(rt, sel):
+    rt.load()
+
+
+for _name, _fn in (("abs", abs), ("floor", math.floor), ("round", round), ("sin", math.sin),
+                   ("cos", math.cos)):
+    function(_name, "number", "number")(lambda rt, sel, v, f=_fn: float(f(v)))
+function("sqrt", "number", "number")(lambda rt, sel, v: math.sqrt(v) if v > 0 else 0.0)
+function("min", "number", "number", "number")(lambda rt, sel, a, b: min(a, b))
+function("max", "number", "number", "number")(lambda rt, sel, a, b: max(a, b))
+function("clamp", "number", "number", "number", "number")(
+    lambda rt, sel, v, lo, hi: max(lo, min(v, hi)))
+function("random", "number", "number", "number")(lambda rt, sel, a, b: rt.rng.uniform(a, b))
+function("count", "number", "type")(lambda rt, sel, t: float(len(rt.live(sel, t))))
+
+
+@function("str", "string", "number")
+def _str(rt, sel, v):
+    return str(int(v)) if math.isfinite(v) and v == int(v) else f"{v:.2f}"
