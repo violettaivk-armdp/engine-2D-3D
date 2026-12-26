@@ -137,7 +137,7 @@ class EditorModel:
 
     def params(self, spec, args):
         """Параметры действия; у вызова функции они зависят от выбранной функции."""
-        if spec.op != "call":
+        if spec.op not in ("call", "start_task"):
             return spec.params
         target = self.data.get("functions", {}).get(args[0] if args else "", {"params": []})
         return spec.params + tuple((n, t) for n, t in target["params"])
@@ -232,6 +232,11 @@ class EditorModel:
         result = list(values)
         if spec.op == "call" and not result:
             return self.call_args(next(iter(self.data.get("functions", {})), ""))
+        if spec.op == "start_task" and not result:
+            name = next(iter(self.data.get("functions", {})), "")
+            variable = next((n for n, v in self.data["variables"].items()
+                             if type(v) in (int, float)), "")
+            return [name, variable] + self.call_args(name)[1:]
         if spec.op == "wait":
             return ["1"]
         for index, (_, kind) in enumerate(spec.params[len(result):], len(result)):
@@ -290,6 +295,8 @@ class EditorModel:
         item["args"][arg] = value
         if item.get("op") == "call" and arg == 0:
             item["args"] = self.call_args(value)  # у другой функции другие параметры
+        if item.get("op") == "start_task" and arg == 0:
+            item["args"] = item["args"][:2] + self.call_args(value)[1:]
         self._changed()
 
     def toggle_not(self, rule_id, index):
