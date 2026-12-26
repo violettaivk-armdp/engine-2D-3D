@@ -233,13 +233,25 @@ class Concept(unittest.TestCase):
         self.assertEqual(game.vars["n"], 12)
 
     def test_h19_background_work_does_not_block_game_tick(self):
-        data = small([rule("r1", op("start"), do=[
-            op("start_background", "job", "sum_squares", "0", "10000"),
-            op("wait_background", "job", "result")])])
+        data = small([
+            rule("r1", op("start"), do=[
+                op("start_background", "job", "sum_squares", "0", "10000000"),
+                op("wait_background", "job", "result")]),
+            rule("r2", do=[op("add_global", "n", "1")])])
         data["variables"].update(job=0.0, result=0.0)
         game = Game(data, Input())
-        steps(game, 100)
-        self.assertEqual(game.vars["result"], 333283335000)
+        game.step()
+        future = game.background_jobs[int(game.vars["job"])]
+        game.step()
+        self.assertGreater(game.frame, 1)
+        self.assertFalse(future.done(), "тяжёлая задача должна оставаться в фоне")
+        for _ in range(10000):
+            if future.done():
+                break
+            game.step()
+        self.assertTrue(future.done(), "фоновая задача не завершилась")
+        self.assertEqual(game.vars["result"], 333333283333335000000)
+        self.assertGreater(game.vars["n"], 1)
         self.assertEqual(game.runtime_errors, {})
 
 
