@@ -1,0 +1,114 @@
+from fuse.project import new_project, validate
+from fuse.vector_core.assets import VectorAsset, VectorFill
+from fuse.vector_core.asset_store import VectorAssetStore
+from fuse.vector_core.path import ClosePath, LineTo, MoveTo, VectorPath
+from fuse.vector_core.primitives import Vector2
+from fuse.vector_core.scene import VectorSceneBridge
+from fuse.world import Instance
+
+
+class RecordingRenderer:
+    def __init__(self):
+        self.events = []
+
+    def draw_vector_batch(self, assets, batch, **kwargs):
+        self.events.append(("vector", tuple(asset.asset_id for asset in assets), batch))
+
+    def flush(self):
+        self.events.append(("flush",))
+
+    def text(self, *args):
+        self.events.append(("text", args))
+
+    def image(self, path):
+        self.events.append(("image", path))
+        return None
+
+    def quad(self, *args):
+        self.events.append(("quad", args))
+
+
+def _project():
+    project = new_project()
+    project["types"] = {
+        "box": {"w": 40, "h": 20, "shape": "rect", "color": [255, 0, 0]},
+        "ball": {"w": 20, "h": 20, "shape": "circle", "color": [0, 255, 0]},
+        "caption": {"w": 100, "h": 20, "shape": "text", "text": "READY"},
+    }
+    return project
+
+
+def test_world_primitives_resolve_to_cached_vector_assets():
+    project = validate(_project())
+    bridge = VectorSceneBridge(project.get("vector_library"))
+    box = Instance("box", project["types"]["box"], 20, 30)
+    ball = Instance("ball", project["types"]["ball"], 40, 50)
+
+    first = bridge.asset_for(box)
+    assert first is bridge.asset_for(box)
+    assert first.asset_id.startswith("world.rect.")
+    assert bridge.asset_for(ball).asset_id.startswith("world.circle.")
+    assert first.fill.color == (1.0, 0.0, 0.0, 1.0)
+
+
+def test_vector_instances_apply_world_transform_and_camera_offset():
+    project = validate(_project())
+    bridge = VectorSceneBridge()
+    instance = Instance("box", project["types"]["box"], 120, 90)
+    instance.angle = 0.5
+    asset = bridge.asset_for(instance)
+
+    vector_instance = bridge._instance(asset, instance, (20, 10), 7)
+    assert vector_instance.layer == 7
+    assert vector_instance.transform.tx == 100
+    assert vector_instance.transform.ty == 80
+
+
+def test_project_vector_library_resolves_type_asset_references():
+    path = VectorPath((
+        MoveTo(Vector2(0, 0)),
+        LineTo(Vector2(8, 0)),
+        LineTo(Vector2(8, 8)),
+        ClosePath(),
+    ))
+    asset = VectorAsset("hero.shape", path, VectorFill((1, 1, 1, 1)))
+    store = VectorAssetStore()
+    store.add(asset)
+    project = _project()
+    project["vector_library"] = store.to_dict()
+    project["types"]["box"]["vector_asset"] = "hero.shape"
+
+    validated = validate(project)
+    bridge = VectorSceneBridge(validated["vector_library"])
+    instance = Instance("box", validated["types"]["box"], 10, 10)
+    assert bridge.asset_for(instance) == asset
+
+
+def test_scene_draw_keeps_vector_and_legacy_text_painter_order():
+    project = validate(_project())
+    bridge = VectorSceneBridge()
+    renderer = RecordingRenderer()
+    objects = (
+        Instance("box", project["types"]["box"], 30, 40),
+        Instance("caption", project["types"]["caption"], 60, 70),
+        Instance("ball", project["types"]["ball"], 90, 100),
+    )
+
+    bridge.draw(renderer, project, objects, camera=(5, 10))
+
+    kinds = [event[0] for event in renderer.events]
+    assert kinds == ["vector", "vector", "flush", "text", "vector"]
+    first_object_batch = renderer.events[1][2]
+    assert first_object_batch.ordered[0].transform.tx == 25
+    assert first_object_batch.ordered[0].transform.ty == 30
+
+
+def test_missing_custom_asset_fails_before_gpu_submission():
+    project = _project()
+    project["types"]["box"]["vector_asset"] = "missing.asset"
+    try:
+        validate(project)
+    except Exception as exc:
+        assert "vector_asset" in str(exc)
+    else:
+        raise AssertionError("unknown project vector asset was accepted")
