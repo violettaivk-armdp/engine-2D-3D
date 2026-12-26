@@ -36,16 +36,33 @@ class Grid:
     """Хеш-сетка: без неё пары и твёрдые тела растут как N*M."""
 
     def __init__(self, items, cell=64):
-        self.cell, self.cells = cell, {}
+        self.cell, self.cells, self.item_keys = cell, {}, {}
         for item in items:
-            for key in self._keys(item):
-                self.cells.setdefault(key, []).append(item)
+            self._insert(item)
 
     def _keys(self, i):
         c = self.cell
         for gx in range(int((i.x - i.w / 2) // c), int((i.x + i.w / 2) // c) + 1):
             for gy in range(int((i.y - i.h / 2) // c), int((i.y + i.h / 2) // c) + 1):
                 yield gx, gy
+
+    def _insert(self, item):
+        keys = tuple(self._keys(item))
+        self.item_keys[item] = keys
+        for key in keys:
+            self.cells.setdefault(key, []).append(item)
+
+    def update(self, item):
+        """Перестраивает ячейки после перемещения динамического препятствия."""
+        previous = self.item_keys.pop(item, ())
+        for key in previous:
+            bucket = self.cells.get(key)
+            if bucket is None:
+                continue
+            bucket[:] = [entry for entry in bucket if entry is not item]
+            if not bucket:
+                del self.cells[key]
+        self._insert(item)
 
     def near(self, item):
         # dict вместо set: порядок обхода обязан повторяться от запуска к запуску
