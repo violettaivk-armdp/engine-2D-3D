@@ -98,6 +98,7 @@ class Editor(Screen):
             self.keyboard(False)
         elif self.picker:
             self.picker = None
+            self.picker_target = None
         elif self.game:
             self.toggle_play()
         else:
@@ -444,6 +445,7 @@ class Editor(Screen):
                 lambda v: m.set_rule_key(rid, "group", v))),
         }
         self.picker = ("Правило " + rid, [(k, v[0]) for k, v in actions.items()], lambda k: actions[k][1]())
+        self.picker_target = None
         self.picker_scroll = 0
 
     def is_live(self, marks, key):
@@ -462,6 +464,7 @@ class Editor(Screen):
         }
         self.picker = ("Блок · " + rid, [(key, value[0]) for key, value in actions.items()],
                        lambda key: actions[key][1]())
+        self.picker_target = None
         self.picker_scroll = 0
 
     def draw_item(self, rule, section, index, item, x, y):
@@ -618,6 +621,7 @@ class Editor(Screen):
             else:
                 self.edit_text("tool." + key, "", inputs[key][1])
         self.picker = ("Добавить", [("rule", "Правило")] + [(k, v[0]) for k, v in inputs.items()], choose)
+        self.picker_target = None
         self.picker_scroll = 0
 
     def next_scene(self):
