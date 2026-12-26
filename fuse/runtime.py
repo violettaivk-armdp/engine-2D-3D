@@ -52,7 +52,7 @@ class Game:
         self.objects = {type_name: [] for type_name in p["types"]}
         for data in p["instances"]:
             if data.get("scene", "main") == name:
-                self.spawn(data["type"], data["x"], data["y"], data.get("w"), data.get("h"))
+                self.spawn(data["type"], data["x"], data["y"], data.get("w"), data.get("h"), data.get("angle"))
         self.frame = 0
         self.fired, self.hit, self.timers, self.seen = {}, {}, {}, {}
         self.signals, self.effect = [], ("none", 0.0)
@@ -244,10 +244,10 @@ class Game:
                 for var, value in spec.get("vars", {}).items():
                     inst.vars.setdefault(var, value)
 
-    def spawn(self, type_name, x, y, w=None, h=None):
+    def spawn(self, type_name, x, y, w=None, h=None, angle=None):
         if sum(map(len, self.objects.values())) >= MAX_INSTANCES:
             return None
-        inst = Instance(type_name, self.project["types"][type_name], x, y, w, h)
+        inst = Instance(type_name, self.project["types"][type_name], x, y, w, h, angle)
         self.objects[type_name].append(inst)
         return inst
 
