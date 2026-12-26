@@ -184,10 +184,11 @@ def bullet(rt, inst, props, solids):
     if state.get("stopped"):
         return
     if not state["initialized"]:
-        inst.angle = props["angle"]
+        inst.angle = state.pop("angle", props["angle"]) % 360.0
+        radians = math.radians(inst.angle)
+        inst.vx = math.cos(radians) * props["speed"]
+        inst.vy = math.sin(radians) * props["speed"]
         state["initialized"] = True
-    radians = math.radians(inst.angle)
-    inst.vx = math.cos(radians) * props["speed"]
     inst.vy += props["gravity"] * rt.dt
     hit_x, hit_y = move(inst, inst.vx * rt.dt, inst.vy * rt.dt, solids)
     if hit_x or hit_y:
