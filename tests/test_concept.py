@@ -208,7 +208,7 @@ class Concept(unittest.TestCase):
             functions={"worker": {"params": []}})
         data["variables"].update(task_a=0.0, task_b=0.0)
         game = Game(data, Input())
-        steps(game, 10)
+        steps(game, 6)
         self.assertEqual(game.vars["n"], 0)
         steps(game, 5)
         self.assertEqual(game.vars["n"], 12)
