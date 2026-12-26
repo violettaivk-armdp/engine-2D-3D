@@ -291,7 +291,7 @@ class Renderer:
         surface = pygame.image.frombuffer(data, (w, h), "RGBA")
         return pygame.transform.flip(surface, False, True)
 
-    def draw_vector_batch(self, assets, batch, pan=(0.0, 0.0), zoom=1.0):
+    def draw_vector_batch(self, assets, batch, pan=(0.0, 0.0), zoom=None):
         """Render TrueVV curve-preserving vector instances into the active frame."""
         self.flush()
         if not hasattr(self, "_vector_batch_renderer"):
@@ -306,6 +306,7 @@ class Renderer:
         x, y, width, height = self.view_rect
         bottom = self._height() - y - height
         target = self.fbo if self.target is not None else 0
+        zoom = self.pixel if zoom is None else zoom
         self._vector_driver.set_render_state(
             target, (width, height), pan, zoom, viewport_origin=(x, bottom)
         )
