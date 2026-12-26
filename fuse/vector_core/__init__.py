@@ -31,7 +31,7 @@ from .sdf import (
     signed_distance_to_path, MSDF_FRAGMENT_GLSL, MSDFA_FRAGMENT_GLSL,
     MSDF_FRAGMENT_GLSL_ES300, MSDFA_FRAGMENT_GLSL_ES300,
 )
-from .rendering import (
+from .geometry_contract import GeometrySpace, GeometryTolerance, WORLD_SPACE, SCREEN_SPACE, assert_world_space\nfrom .batch_renderer import VectorGPUDriver, VectorBatchRenderer, VectorBatchStats\n\ndef __getattr__(name):\n    if name in {\"MAX_VECTOR_SEGMENTS\", \"OpenGLVectorAsset\", \"PyOpenGLVectorDriver\"}:\n        from . import opengl_driver\n        value = getattr(opengl_driver, name)\n        globals()[name] = value\n        return value\n    raise AttributeError(f\"module {__name__!r} has no attribute {name!r}\")\n\nfrom .rendering import (
     CurveRenderBackend, CurveRenderCapabilities, CurveRenderDecision,
     CurveRenderRequest, VectorRenderRoute, VectorRenderRouteCapability,
     VectorRenderRouteDecision, VectorRenderRouteRequest,
