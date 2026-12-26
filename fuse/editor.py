@@ -45,6 +45,7 @@ class Editor(Screen):
         self.model.listeners.append(self._on_change)
         self.game = None
         self.brush = self.selected_type = self.selected = None
+        self.focus_key = None
         self.scene = "main"
         self.drag = None
         self.input_state = None  # (id, текст, функция применения)
@@ -209,6 +210,7 @@ class Editor(Screen):
 
     def on_tap(self, key, pos, button):
         hit = self.areas.get(key)
+        self.focus_key = key if hit else None
         # Кнопки строки ввода сами решают, что делать с набранным
         if not (key or "").startswith("input."):
             self.commit()
@@ -269,6 +271,29 @@ class Editor(Screen):
             self.selected = None
 
     # --- виджеты ----------------------------------------------------------
+    def button(self, key, label, x, y, on_click, color=CHIP, clip=None, size=None):
+        if key == self.focus_key:
+            color = (76, 105, 166)
+        return super().button(key, label, x, y, on_click, color, clip, size)
+
+    def focus_caption(self):
+        key = self.focus_key or ""
+        parts = key.split(".")
+        if len(parts) >= 3 and parts[0] == "rule":
+            rid = parts[1]
+            section = {"if": "условие", "do": "действие", "else": "ветка «иначе»",
+                       "when": "триггер"}.get(parts[2], "свойство правила")
+            if len(parts) > 3 and parts[3].startswith("a"):
+                section += f", параметр {int(parts[3][1:]) + 1}"
+            return f"Выбрано: правило {rid} · {section}"
+        if len(parts) > 1 and parts[0] == "type":
+            return f"Выбрано: тип объекта «{parts[1]}»"
+        if len(parts) > 1 and parts[0] == "insp":
+            return "Выбрано: свойство объекта · " + " / ".join(parts[1:])
+        if key.startswith("tool."):
+            return "Активный инструмент: " + key.split(".", 1)[1]
+        return "Выберите правило, параметр или объект"
+
     def field_label(self, key, value):
         editing = self.input_state and self.input_state[0] == key
         label = self.input_state[1] + "|" if editing else str(tidy(value))
@@ -354,7 +379,8 @@ class Editor(Screen):
         x = self.panel[0] + 8 + depth * (10 if self.touch else 20)
         right = self.panel[0] + self.panel[2] - 6
         live = self.is_live(self.game.fired if self.game else {}, rid)
-        self.r.box(x, y, 6, self.bh, (90, 230, 130) if live else DIM)
+        active_rule = self.focus_key.startswith(f"rule.{rid}.") if self.focus_key else False
+        self.r.box(x, y, 6, self.bh, (90, 230, 130) if live else ACCENT if active_rule else DIM)
         delete_width = self.button_width("×")
         flow = Flow(x + 12, y, right - delete_width - 4, self.row)
         self.put(flow, f"rule.{rid}.title", rid, lambda: self.rule_menu(rid), CARD, self.panel)
@@ -389,10 +415,12 @@ class Editor(Screen):
         self.button(f"rule.{rid}.del", "×", right - delete_width, y,
                     lambda: m.remove_rule(rid), BAD, self.panel)
         y = flow.y + self.row
-        for section, title, table, word in (("if", "если", CONDITIONS, "условие"),
-                                            ("do", "то", ACTIONS, "действие"),
-                                            ("else", "иначе", ACTIONS, "иначе")):
-            self.text_at(title, x + 8, y)
+        for section, title, table, word in (("if", "УСЛОВИЯ · ВСЕ ДОЛЖНЫ ВЫПОЛНИТЬСЯ", CONDITIONS, "условие"),
+                                            ("do", "ДЕЙСТВИЯ · ВЫПОЛНЯЮТСЯ ПО ПОРЯДКУ", ACTIONS, "действие"),
+                                            ("else", "ИНАЧЕ · ЕСЛИ УСЛОВИЯ НЕ ВЫПОЛНЕНЫ", ACTIONS, "иначе")):
+            self.r.box(x + 8, y, max(right - x - 16, 0), self.bh, (42, 47, 64))
+            self.text_at(title, x + 14, y, (190, 198, 218))
+            y += self.row
             for index, item in enumerate(rule.get(section, [])):
                 y = self.draw_item(rule, section, index, item, x, y)
             flow = Flow(x + (64 if self.touch else 74), y, right, self.row)
@@ -414,14 +442,21 @@ class Editor(Screen):
 
     def draw_panel(self):
         self.r.clip(self.to_pixels(self.panel))
-        start = self.panel[1] + 4 - self.scroll
+        header_h = self.row + 8
+        self.r.box(self.panel[0], self.panel[1], self.panel[2], header_h, (27, 34, 49))
+        self.r.text("ЛОГИКА  /  СОБЫТИЯ", self.panel[0] + 8, self.panel[1] + 3, self.font,
+                    (190, 205, 232))
+        caption = self.fit(self.focus_caption(), self.panel[2] - 16, self.font - 2)
+        self.r.text(caption, self.panel[0] + 8, self.panel[1] + self.bh * 0.55, self.font - 2, DIM)
+        start = self.panel[1] + header_h + 4 - self.scroll
         y = start
         for rule in self.model.data["rules"]:
             y = self.draw_rule(rule, 0, y)
         if not self.model.data["rules"]:
             self.text_at("Правил пока нет: «+ Правило»", self.panel[0] + 8, y)
         self.content_height = y - start + 40
-        self.region(self.panel, "scroll", self.content_height)
+        self.region((self.panel[0], self.panel[1] + header_h, self.panel[2], self.panel[3] - header_h),
+                    "scroll", self.content_height)
         self.r.clip()
 
     # --- остальной интерфейс ---------------------------------------------
@@ -492,11 +527,25 @@ class Editor(Screen):
         m, data, side = self.model, self.model.data, self.side
         self.r.clip(self.to_pixels(side))
         x0, right = side[0] + 8, side[0] + side[2] - 6
-        start = side[1] + 6 - self.side_scroll
+        header_h = self.row + 8
+        self.r.box(side[0], side[1], side[2], header_h, (27, 34, 49))
+        self.r.text("ИНСПЕКТОР  /  ОБЪЕКТЫ", x0, side[1] + 3, self.font, (190, 205, 232))
+        if self.selected is not None and self.selected < len(data["instances"]):
+            instance = data["instances"][self.selected]
+            context = f"Экземпляр #{self.selected + 1} · {instance['type']} · {self.scene}"
+        elif self.brush:
+            context = f"Кисть «{self.brush}» · нажмите на сцену, чтобы разместить"
+        elif self.selected_type:
+            context = f"Тип объекта «{self.selected_type}» · свойства типа"
+        else:
+            context = "Выберите экземпляр на сцене или тип объекта"
+        self.r.text(self.fit(context, side[2] - 16, self.font - 2), x0, side[1] + self.bh * 0.55,
+                    self.font - 2, DIM)
+        start = side[1] + header_h + 4 - self.side_scroll
         flow = Flow(x0, start, right, self.row)
         for name in data["types"]:
             self.put(flow, f"type.{name}", name, lambda n=name: self.choose_type(n),
-                     ACCENT if self.brush == name else CHIP, side)
+                     ACCENT if self.brush == name else GOOD if self.selected_type == name else CHIP, side)
         if not data["types"]:
             self.text_at("Добавьте объект кнопкой «+ объект»", x0, flow.y)
         flow.newline()
@@ -559,7 +608,7 @@ class Editor(Screen):
         text = "   ".join(f"{k} = {tidy(v)}" for k, v in values.items())
         self.r.text(self.fit(text, right - x0, 20), x0, flow.y + 4, 20, DIM)
         self.side_height = flow.y + 30 - start
-        self.region(side, "side_scroll", self.side_height)
+        self.region((side[0], side[1] + header_h, side[2], side[3] - header_h), "side_scroll", self.side_height)
         self.r.clip()
 
     def draw(self):
@@ -644,7 +693,12 @@ class Editor(Screen):
         draw_scene(self.r, data, items, self.base_dir, size=world)
         if self.selected is not None and self.selected < len(everything) and everything[self.selected]:
             i = everything[self.selected]
-            self.r.quad(i.x, i.y, i.w + 8, i.h + 8, (255, 255, 255, 60))
+            self.r.quad(i.x, i.y, i.w + 8, i.h + 8, (64, 110, 200, 55))
+            left, top = i.x - i.w / 2 - 4, i.y - i.h / 2 - 4
+            width, height, edge = i.w + 8, i.h + 8, 2.5
+            for x, y, w, h in ((left, top, width, edge), (left, top + height - edge, width, edge),
+                               (left, top, edge, height), (left + width - edge, top, edge, height)):
+                self.r.box(x, y, w, h, (105, 155, 255))
 
     def draw_picker(self):
         if not self.picker:
