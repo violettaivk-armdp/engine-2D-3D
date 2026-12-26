@@ -535,6 +535,7 @@ class PyOpenGLVectorDriver:
         self._locations: dict[str, int] = {}
         self._target = 0
         self._viewport = (1, 1)
+        self._viewport_origin = (0, 0)
         self._pan = (0.0, 0.0)
         self._zoom = 1.0
         # Uniform values already set on the (single, driver-owned) program. The
@@ -561,13 +562,16 @@ class PyOpenGLVectorDriver:
         # None keeps normal rendering free of per-stage clock reads.
         self._profile_draw_timings_ns: dict[str, int] | None = None
 
-    def set_render_state(self, target: Any, viewport: tuple[int, int], pan: tuple[float, float], zoom: float) -> None:
+    def set_render_state(self, target: Any, viewport: tuple[int, int], pan: tuple[float, float], zoom: float, viewport_origin: tuple[int, int] = (0, 0)) -> None:
         if len(viewport) != 2 or viewport[0] < 1 or viewport[1] < 1:
             raise ValueError("viewport dimensions must be positive")
+        if len(viewport_origin) != 2:
+            raise ValueError("viewport origin must contain two coordinates")
         if not all(isfinite(v) for v in (*pan, zoom)) or zoom <= 0:
             raise ValueError("camera pan must be finite and zoom must be finite and positive")
         self._target = int(getattr(target, "framebuffer", target if isinstance(target, int) else 0))
         self._viewport = (int(viewport[0]), int(viewport[1]))
+        self._viewport_origin = (int(viewport_origin[0]), int(viewport_origin[1]))
         self._pan = (float(pan[0]), float(pan[1]))
         self._zoom = float(zoom)
 
@@ -682,7 +686,7 @@ class PyOpenGLVectorDriver:
         self._saved_blend = (was_blend, old_blend_factors)
         self._in_batch = True
         gl.glBindFramebuffer(gl.GL_FRAMEBUFFER, self._target)
-        gl.glViewport(0, 0, *self._viewport)
+        gl.glViewport(*self._viewport_origin, *self._viewport)
         gl.glUseProgram(program)
         self._u2f("uViewport", *self._viewport)
         self._u2f("uPan", *self._pan)
