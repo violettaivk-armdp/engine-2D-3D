@@ -152,6 +152,8 @@ def eightdir(rt, inst, props, solids):
 @behavior("bullet", "Пуля / движение по углу", speed=300, angle=0, gravity=0, bounce=0)
 def bullet(rt, inst, props, solids):
     state = inst.behavior_state.setdefault("bullet", {"initialized": False})
+    if state.get("stopped"):
+        return
     if not state["initialized"]:
         inst.angle = props["angle"]
         state["initialized"] = True
@@ -159,11 +161,15 @@ def bullet(rt, inst, props, solids):
     inst.vx = math.cos(radians) * props["speed"]
     inst.vy += props["gravity"] * rt.dt
     hit_x, hit_y = move(inst, inst.vx * rt.dt, inst.vy * rt.dt, solids)
-    if hit_x:
-        inst.vx = -inst.vx * props["bounce"]
-    if hit_y:
-        inst.vy = -inst.vy * props["bounce"]
     if hit_x or hit_y:
+        if props["bounce"] <= 0:
+            inst.vx = inst.vy = 0.0
+            state["stopped"] = True
+            return
+        if hit_x:
+            inst.vx = -inst.vx * props["bounce"]
+        if hit_y:
+            inst.vy = -inst.vy * props["bounce"]
         inst.angle = math.degrees(math.atan2(inst.vy, inst.vx))
 
 
