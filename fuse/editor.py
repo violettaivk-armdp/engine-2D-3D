@@ -386,10 +386,8 @@ class Editor(Screen):
     def move_selected_layer(self, step):
         if self.selected is None:
             return
-        index = self.selected
-        target = index + step
-        self.model.move_instance_order(index, step)
-        if 0 <= target < len(self.model.data["instances"]):
+        target = self.model.move_instance_order(self.selected, step)
+        if target is not None:
             self.selected = target
 
     def delete_type(self, name):
