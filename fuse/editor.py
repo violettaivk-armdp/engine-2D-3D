@@ -393,11 +393,28 @@ class Editor(Screen):
             self.selected = target
 
     def delete_type(self, name):
+        before = self.model.data["instances"]
+        selected_type = before[self.selected]["type"] if self.selected is not None and self.selected < len(before) else None
+        removed_before = sum(1 for item in before[:self.selected or 0] if item["type"] == name)
         self.safely(self.model.delete_type, name)
         if name not in self.model.data["types"]:
-            self.selected = self.selected_type = None
+            if selected_type == name:
+                self.selected = None
+            elif self.selected is not None:
+                self.selected -= removed_before
+            if self.selected_type == name:
+                self.selected_type = None
             if self.brush == name:
                 self.brush = None
+
+    def duplicate_type(self, name):
+        try:
+            self.selected_type = self.model.duplicate_type(name)
+            self.selected = None
+            self.brush = None
+            self.message = ""
+        except (projects.ProjectError, KeyError, ValueError) as err:
+            self.message = str(err)
 
     def delete_scene(self):
         if self.scene == "main":
@@ -791,7 +808,7 @@ class Editor(Screen):
             self.put(flow, f"type.{name}", name, lambda n=name: self.choose_type(n),
                      ACCENT if self.brush == name else GOOD if self.selected_type == name else CHIP, side)
             self.put(flow, f"type.{name}.copy", "Копия",
-                     lambda n=name: self.safely(self.model.duplicate_type, n), CHIP, side)
+                     lambda n=name: self.duplicate_type(n), CHIP, side)
             self.put(flow, f"type.{name}.del", "×", lambda n=name: self.delete_type(n), BAD, side)
         if not data["types"]:
             self.text_at("Добавьте объект кнопкой «+ объект»", x0, flow.y)
