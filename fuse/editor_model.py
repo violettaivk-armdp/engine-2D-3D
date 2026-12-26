@@ -49,6 +49,28 @@ class EditorModel:
         self.data["types"][name][key] = value
         self._changed()
 
+    def delete_type(self, name):
+        if name not in self.data["types"]:
+            raise ProjectError(f"нет объекта «{name}»")
+        self._snapshot()
+        del self.data["types"][name]
+        self.data["instances"] = [item for item in self.data["instances"] if item["type"] != name]
+        self._changed()
+
+    def set_type_var(self, type_name, name, value):
+        if name not in self.data["types"][type_name]["vars"]:
+            raise ProjectError(f"нет переменной объекта «{name}»")
+        self._snapshot()
+        self.data["types"][type_name]["vars"][name] = self._value(value)
+        self._changed()
+
+    def delete_type_var(self, type_name, name):
+        if name not in self.data["types"][type_name]["vars"]:
+            raise ProjectError(f"нет переменной объекта «{name}»")
+        self._snapshot()
+        del self.data["types"][type_name]["vars"][name]
+        self._changed()
+
     def toggle_behavior(self, name, behavior):
         if behavior not in BEHAVIORS:
             raise ProjectError(f"нет поведения «{behavior}»")
@@ -58,21 +80,40 @@ class EditorModel:
             behaviors[behavior] = {}
         self._changed()
 
+    @staticmethod
+    def _value(raw):
+        raw = str(raw).strip()
+        try:
+            return float(raw or 0)
+        except ValueError:
+            return raw.strip("\\\"'")
+
     def _add_named(self, table, text):
         name, _, raw = text.partition("=")
         name, raw = check_name(name.strip()), raw.strip()
-        if name in self.data["types"]:
-            raise ProjectError(f"имя «{name}» занято")
-        try:
-            value = float(raw or 0)
-        except ValueError:
-            value = raw.strip("\"'")
+        target = table()
+        if name in target or (target is self.data["variables"] and name in self.data["types"]):
+            raise ProjectError(f"имя «{name}» уже занято")
         self._snapshot()
-        table()[name] = value
+        target[name] = self._value(raw)
         self._changed()
 
     def add_variable(self, text):
         self._add_named(lambda: self.data["variables"], text)
+
+    def set_variable(self, name, value):
+        if name not in self.data["variables"]:
+            raise ProjectError(f"нет переменной «{name}»")
+        self._snapshot()
+        self.data["variables"][name] = self._value(value)
+        self._changed()
+
+    def delete_variable(self, name):
+        if name not in self.data["variables"]:
+            raise ProjectError(f"нет переменной «{name}»")
+        self._snapshot()
+        del self.data["variables"][name]
+        self._changed()
 
     def add_type_var(self, type_name, text):
         self._add_named(lambda: self.data["types"][type_name]["vars"], text)
@@ -98,6 +139,25 @@ class EditorModel:
         self._snapshot()
         self.data.setdefault("scenes", {})[name] = {}
         self._changed()
+
+    def delete_scene(self, name):
+        if name == "main":
+            raise ProjectError("главную сцену удалить нельзя")
+        if name not in self.data.get("scenes", {}):
+            raise ProjectError(f"нет сцены «{name}»")
+        if any(rule.get("scene") == name for rule in self._walk_rules()):
+            raise ProjectError(f"сначала переназначьте правила, использующие сцену «{name}»")
+        self._snapshot()
+        del self.data["scenes"][name]
+        self.data["instances"] = [
+            item for item in self.data["instances"] if item.get("scene", "main") != name
+        ]
+        self._changed()
+
+    def _walk_rules(self, rules=None):
+        for rule in self.data["rules"] if rules is None else rules:
+            yield rule
+            yield from self._walk_rules(rule.get("sub", []))
 
     def set_world(self, scene, axis, value):
         world = list(self.world(scene))
@@ -187,6 +247,25 @@ class EditorModel:
         self.data["instances"][index].update(x=x, y=y)
         self._changed()
 
+    def set_instance(self, index, key, value):
+        if key not in ("x", "y", "w", "h"):
+            raise ProjectError(f"неизвестное свойство экземпляра «{key}»")
+        number = float(value)
+        if key in ("w", "h"):
+            number = min(max(number, 1.0), 10000.0)
+        self._snapshot()
+        self.data["instances"][index][key] = number
+        self._changed()
+
+    def duplicate_instance(self, index):
+        clone = copy.deepcopy(self.data["instances"][index])
+        clone["x"] = float(clone["x"]) + 16
+        clone["y"] = float(clone["y"]) + 16
+        self._snapshot()
+        self.data["instances"].insert(index + 1, clone)
+        self._changed()
+        return index + 1
+
     def delete_instance(self, index):
         self._snapshot()
         del self.data["instances"][index]
@@ -219,9 +298,24 @@ class EditorModel:
         return rule["id"]
 
     def remove_rule(self, rule_id):
+        found = self.find_rule(rule_id)
+        if not found:
+            raise ProjectError(f"нет правила «{rule_id}»")
         self._snapshot()
         rule, siblings = self.find_rule(rule_id)
         siblings.remove(rule)
+        self._changed()
+
+    def delete_function(self, name):
+        if name not in self.data.get("functions", {}):
+            raise ProjectError(f"нет функции «{name}»")
+        self._snapshot()
+        del self.data["functions"][name]
+        self.data["rules"] = [
+            rule for rule in self.data["rules"]
+            if not (rule.get("when", {}).get("op") == "function"
+                    and rule.get("when", {}).get("args", [None])[0] == name)
+        ]
         self._changed()
 
     def defaults(self, spec, values=()):
