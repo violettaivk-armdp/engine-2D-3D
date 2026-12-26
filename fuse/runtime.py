@@ -159,6 +159,9 @@ class Game:
 
     def reload_logic(self, project):
         """Горячая перезагрузка: новые правила и внешний вид, позиции и счёт остаются."""
+        for task_id in tuple(self.tasks):
+            self.cancel_task(task_id)
+        self.tasks.clear()
         self.project = copy.deepcopy(project)
         self.rules, self.errors = compile_rules(self.project)
         self.runtime_errors = {}
