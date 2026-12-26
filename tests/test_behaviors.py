@@ -1,4 +1,5 @@
 """Сквозные проверки встроенных поведений без графического контекста."""
+import math
 import unittest
 
 from fuse.platform import Input
@@ -179,14 +180,18 @@ class BuiltinBehaviors(unittest.TestCase):
                 "Muzzle", "Player", "20", "0", "True"
             ]}], "else": [], "sub": [],
         }]
-        game = Game(validate(data), Input())
-        game.step()
-        game.step()
+        keys = Input()
+        keys.held.update(("up", "right"))
+        game = Game(validate(data), keys)
+        for _ in range(60):
+            game.step()
+            game.input.end_step()
         muzzle = game.objects["Muzzle"][0]
         player = game.objects["Player"][0]
-        self.assertAlmostEqual(muzzle.x, player.x, delta=0.1)
-        self.assertAlmostEqual(muzzle.y, player.y + 20, delta=0.1)
-        self.assertAlmostEqual(muzzle.angle, 90, delta=0.1)
+        radians = math.radians(player.angle)
+        self.assertAlmostEqual(muzzle.x, player.x + 20 * math.cos(radians), delta=0.1)
+        self.assertAlmostEqual(muzzle.y, player.y + 20 * math.sin(radians), delta=0.1)
+        self.assertAlmostEqual(muzzle.angle, player.angle, delta=0.1)
 
     def test_spawn_at_uses_attached_point_transform(self):
         data = new_project()
@@ -208,6 +213,9 @@ class BuiltinBehaviors(unittest.TestCase):
         self.assertAlmostEqual(shot.x, 180)
         self.assertAlmostEqual(shot.y, 90)
         self.assertAlmostEqual(shot.angle, 35)
+        game.step()
+        self.assertGreater(shot.x, 180)
+        self.assertGreater(shot.y, 90)
 
     def test_respawn_restores_dead_instance_at_respawn_point(self):
         game = make_game(
@@ -233,6 +241,12 @@ class BuiltinBehaviors(unittest.TestCase):
         ACTIONS["set_transform"].fn(game, actor, 120, 80, 64, 48, 450)
         self.assertEqual((actor.x, actor.y, actor.w, actor.h, actor.angle),
                          (120, 80, 64, 48, 90))
+
+    def test_set_scale_uses_original_instance_dimensions(self):
+        game = make_game({"Actor": thing(20, 30)}, [{"type": "Actor", "x": 0, "y": 0}])
+        actor = game.objects["Actor"][0]
+        ACTIONS["set_scale"].fn(game, actor, 2, 0.5)
+        self.assertEqual((actor.w, actor.h), (40, 15))
 
     def test_platform_double_jump_is_configurable(self):
         keys = Input()
