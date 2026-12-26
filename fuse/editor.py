@@ -152,8 +152,14 @@ class Editor(Screen):
     def clamp_camera(self):
         world_w, world_h = self.world_size()
         view_w, view_h = self.view_size()
-        self.camera[0] = min(max(self.camera[0], 0.0), max(world_w - view_w, 0.0))
-        self.camera[1] = min(max(self.camera[1], 0.0), max(world_h - view_h, 0.0))
+        if view_w >= world_w:
+            self.camera[0] = (world_w - view_w) / 2
+        else:
+            self.camera[0] = min(max(self.camera[0], 0.0), world_w - view_w)
+        if view_h >= world_h:
+            self.camera[1] = (world_h - view_h) / 2
+        else:
+            self.camera[1] = min(max(self.camera[1], 0.0), world_h - view_h)
 
     def set_zoom(self, factor, anchor=None):
         if self.game:
