@@ -1,0 +1,110 @@
+"""Сквозные проверки встроенных поведений без графического контекста."""
+import unittest
+
+from fuse.platform import Input
+from fuse.project import new_project, validate
+from fuse.runtime import Game
+
+
+def make_game(types, instances, size=(960, 540), input_=None):
+    data = new_project()
+    data["size"] = list(size)
+    data["types"] = types
+    data["instances"] = instances
+    return Game(validate(data), input_ or Input())
+
+
+def thing(w=20, h=20, behaviors=None):
+    return {
+        "w": w, "h": h, "color": [200, 200, 200], "shape": "rect",
+        "behaviors": behaviors or {}, "vars": {},
+    }
+
+
+def step(game, count):
+    for _ in range(count):
+        game.step()
+        game.input.end_step()
+    assert not game.runtime_errors, game.runtime_errors
+
+
+class BuiltinBehaviors(unittest.TestCase):
+    def test_eight_direction_normalizes_diagonal_speed(self):
+        keys = Input()
+        game = make_game(
+            {"Player": thing(20, 20, {"eightdir": {"speed": 240, "directions": 8}})},
+            [{"type": "Player", "x": 100, "y": 100}],
+            input_=keys,
+        )
+        keys.held.update(("right", "down"))
+        step(game, 60)
+        player = game.objects["Player"][0]
+        self.assertAlmostEqual(player.x - 100, player.y - 100, delta=0.1)
+        self.assertAlmostEqual(player.x - 100, 240 / 2 ** 0.5, delta=1.0)
+
+    def test_bullet_bounces_from_solid(self):
+        game = make_game(
+            {"Shot": thing(10, 10, {"bullet": {"speed": 300, "bounce": 1}}),
+             "Wall": thing(20, 120, {"solid": {}})},
+            [{"type": "Shot", "x": 100, "y": 100},
+             {"type": "Wall", "x": 150, "y": 100}],
+        )
+        step(game, 20)
+        shot = game.objects["Shot"][0]
+        self.assertLess(shot.x, 140)
+        self.assertGreater(abs(shot.angle), 90)
+
+    def test_platform_lands_on_jumpthru_and_can_pass_up_through_it(self):
+        game = make_game(
+            {"Player": thing(20, 20, {"platform": {}}),
+             "Floor": thing(300, 20, {"jumpthru": {}})},
+            [{"type": "Player", "x": 100, "y": 100},
+             {"type": "Floor", "x": 100, "y": 200}],
+        )
+        player = game.objects["Player"][0]
+        step(game, 40)
+        self.assertTrue(player.on_floor)
+        self.assertAlmostEqual(player.y, 180, delta=0.1)
+
+        player.y = 230
+        player.vy = -240
+        player.on_floor = False
+        step(game, 1)
+        self.assertLess(player.y, 230)
+
+    def test_sine_moves_around_initial_position(self):
+        game = make_game(
+            {"Platform": thing(20, 20, {"sine": {"amplitude": 24, "period": 2, "axis": 1}})},
+            [{"type": "Platform", "x": 100, "y": 100}],
+        )
+        step(game, 30)
+        self.assertAlmostEqual(game.objects["Platform"][0].y, 124, delta=0.1)
+
+    def test_wrap_moves_fully_outside_object_to_opposite_edge(self):
+        game = make_game(
+            {"Ship": thing(20, 20, {"wrap": {}})},
+            [{"type": "Ship", "x": -21, "y": 100}],
+            size=(300, 200),
+        )
+        step(game, 1)
+        self.assertEqual(game.objects["Ship"][0].x, 310)
+
+    def test_platform_double_jump_is_configurable(self):
+        keys = Input()
+        game = make_game(
+            {"Player": thing(20, 20, {"platform": {"double_jump": 1}})},
+            [{"type": "Player", "x": 100, "y": 100}],
+            input_=keys,
+        )
+        player = game.objects["Player"][0]
+        player.on_floor = True
+        keys.pressed.add("jump")
+        step(game, 1)
+        first_velocity = player.vy
+        keys.pressed.add("jump")
+        step(game, 1)
+        self.assertLess(player.vy, first_velocity)
+
+
+if __name__ == "__main__":
+    unittest.main()
