@@ -16,7 +16,7 @@ class Spec:
     requires: str = None  # поведение, без которого операция не имеет смысла
 
 
-TRIGGERS, CONDITIONS, ACTIONS, FUNCTIONS, BEHAVIORS = {}, {}, {}, {}, {}
+TRIGGERS, CONDITIONS, ACTIONS, FUNCTIONS, BEHAVIORS, BACKGROUND_FUNCTIONS = {}, {}, {}, {}, {}, {}
 
 
 def _register(table, op, label, kind, params, requires=None):
@@ -51,5 +51,13 @@ def function(name, returns, *arg_types):
 def behavior(name, label, **defaults):
     def wrap(fn):
         BEHAVIORS[name] = (label, defaults, fn)
+        return fn
+    return wrap
+
+
+def background_function(name):
+    """Регистрирует чистую CPU-функцию, которую безопасно запускать вне игрового потока."""
+    def wrap(fn):
+        BACKGROUND_FUNCTIONS[name] = fn
         return fn
     return wrap
