@@ -82,7 +82,11 @@ class Game:
     def instance_at(self, type_name, x, y):
         for inst in reversed(self.objects.get(type_name, ())):
             wx, wy = (x, y) if inst.fixed else (x + self.camera[0], y + self.camera[1])
-            if inst.alive and abs(wx - inst.x) <= inst.w / 2 and abs(wy - inst.y) <= inst.h / 2:
+            dx, dy = wx - inst.x, wy - inst.y
+            angle = math.radians(inst.angle)
+            local_x = dx * math.cos(angle) + dy * math.sin(angle)
+            local_y = -dx * math.sin(angle) + dy * math.cos(angle)
+            if inst.alive and abs(local_x) <= inst.w / 2 and abs(local_y) <= inst.h / 2:
                 return inst
         return None
 
