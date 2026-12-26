@@ -1,6 +1,7 @@
 import copy
 import unittest
 
+import fuse.library
 from fuse.editor_model import EditorModel
 from fuse.project import ProjectError, new_project, validate
 
@@ -100,6 +101,29 @@ class EditorWorkflows(unittest.TestCase):
         self.assertFalse(any(item.get("scene") == "level_two" for item in model.data["instances"]))
         with self.assertRaises(ProjectError):
             model.delete_scene("main")
+
+    def test_deleting_referenced_resources_leaves_compiler_diagnostics(self):
+        data = project()
+        data["rules"] = [{
+            "id": "r1", "if": [], "do": [{"op": "add_global", "args": ["score", "1"]}],
+            "else": [], "sub": [],
+        }]
+        model = EditorModel(validate(data))
+        model.delete_variable("score")
+        self.assertTrue(any("score" in error.message for error in model.errors))
+        model.undo()
+        self.assertFalse(model.errors)
+
+        data = project()
+        data["rules"] = [{
+            "id": "r1", "if": [{"op": "overlaps", "args": ["Player", "Coin"]}],
+            "do": [], "else": [], "sub": [],
+        }]
+        model = EditorModel(validate(data))
+        model.delete_type("Coin")
+        self.assertTrue(any("Coin" in error.message for error in model.errors))
+        model.undo()
+        self.assertFalse(model.errors)
 
     def test_function_deletion_removes_its_handler_rule(self):
         model = EditorModel(project())
