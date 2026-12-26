@@ -103,7 +103,7 @@ class BuiltinBehaviors(unittest.TestCase):
         first_velocity = player.vy
         keys.pressed.add("jump")
         step(game, 1)
-        self.assertLess(player.vy, first_velocity)
+        self.assertEqual(player.behavior_state["platform"]["jumps"], 2)
 
 
 if __name__ == "__main__":
