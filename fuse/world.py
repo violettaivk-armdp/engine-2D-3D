@@ -7,8 +7,8 @@ class Instance:
 
     def __init__(self, type_name, spec, x, y, w=None, h=None, angle=None):
         self.type, self.x, self.y = type_name, float(x), float(y)
-        self.w = float(w or spec.get("w", 32))
-        self.h = float(h or spec.get("h", 32))
+        self.w = max(float(w or spec.get("w", 32)), 1.0)
+        self.h = max(float(h or spec.get("h", 32)), 1.0)
         self.initial_size = (self.w, self.h)
         self.vx = self.vy = 0.0
         self.angle = float(spec.get("angle", 0.0) if angle is None else angle) % 360.0
