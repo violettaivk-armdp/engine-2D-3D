@@ -51,6 +51,7 @@ class Editor(Screen):
         self.camera = [0.0, 0.0]
         self.pan_drag = None
         self.drag = None
+        self.block_drag = self.block_drop = None
         self.input_state = None  # (id, текст, функция применения)
         self.picker = None
         self.scroll, self.side_scroll, self.picker_scroll = 0, 0, 0
@@ -279,6 +280,7 @@ class Editor(Screen):
         super().cancel()
         self.drag = None
         self.pan_drag = None
+        self.block_drag = self.block_drop = None
 
     def wheel(self, delta):
         if not self.game and self.last_pos and inside(self.scene_rect(), self.last_pos):
