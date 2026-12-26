@@ -774,22 +774,6 @@ class Editor(Screen):
         self.r.box(side[0], side[1], side[2], header_h, (27, 34, 49))
         heading = self.fit("ИНСПЕКТОР  /  ОБЪЕКТЫ", side[2] - 16, self.font)
         self.r.text(heading, x0, side[1] + 3, self.font, (190, 205, 232))
-        scene_instances = [
-            index for index, item in enumerate(data["instances"])
-            if item.get("scene", "main") == self.scene
-        ]
-        if scene_instances:
-            flow.newline()
-            self.text_at("ЭКЗЕМПЛЯРЫ СЦЕНЫ", x0, flow.y)
-            flow.newline()
-            for index in scene_instances:
-                item = data["instances"][index]
-                label = f"{index + 1}. {item['type']}"
-                self.put(flow, f"insp.instance.{index}", label,
-                         lambda n=index: self.select_instance(n),
-                         ACCENT if self.selected == index else CARD, side)
-                self.put(flow, f"insp.instance.{index}.del", "×",
-                         lambda n=index: self.delete_instance_at(n), BAD, side)
         if self.selected is not None and self.selected < len(data["instances"]):
             instance = data["instances"][self.selected]
             context = f"Экземпляр #{self.selected + 1} · {instance['type']} · {self.scene}"
@@ -812,6 +796,22 @@ class Editor(Screen):
         if not data["types"]:
             self.text_at("Добавьте объект кнопкой «+ объект»", x0, flow.y)
         flow.newline()
+        scene_instances = [
+            index for index, item in enumerate(data["instances"])
+            if item.get("scene", "main") == self.scene
+        ]
+        if scene_instances:
+            flow.newline()
+            self.text_at("ЭКЗЕМПЛЯРЫ СЦЕНЫ", x0, flow.y)
+            flow.newline()
+            for index in scene_instances:
+                item = data["instances"][index]
+                label = f"{index + 1}. {item['type']}"
+                self.put(flow, f"insp.instance.{index}", label,
+                         lambda n=index: self.select_instance(n),
+                         ACCENT if self.selected == index else CARD, side)
+                self.put(flow, f"insp.instance.{index}.del", "×",
+                         lambda n=index: self.delete_instance_at(n), BAD, side)
         if self.selected is not None and self.selected < len(data["instances"]):
             instance = data["instances"][self.selected]
             spec = data["types"][instance["type"]]
