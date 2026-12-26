@@ -4,7 +4,7 @@ import unittest
 from fuse.platform import Input
 from fuse.project import new_project, validate
 from fuse.runtime import Game
-from fuse.registry import BEHAVIORS
+from fuse.registry import ACTIONS, BEHAVIORS
 from fuse.world import Grid, Instance
 
 
@@ -162,6 +162,77 @@ class BuiltinBehaviors(unittest.TestCase):
                 BEHAVIORS.pop("broken_probe", None)
             else:
                 BEHAVIORS["broken_probe"] = previous
+
+    def test_attached_spawn_point_follows_parent_rotation(self):
+        data = new_project()
+        data["types"] = {
+            "Muzzle": thing(4, 4, {"spawn_point": {}, "attached": {}}),
+            "Player": thing(20, 20, {"car": {}}),
+        }
+        data["instances"] = [
+            {"type": "Muzzle", "x": 100, "y": 100},
+            {"type": "Player", "x": 100, "y": 100, "angle": 90},
+        ]
+        data["rules"] = [{
+            "id": "attach_muzzle", "when": {"op": "start", "args": []},
+            "if": [], "do": [{"op": "attach_to", "args": [
+                "Muzzle", "Player", "20", "0", "True"
+            ]}], "else": [], "sub": [],
+        }]
+        game = Game(validate(data), Input())
+        game.step()
+        game.step()
+        muzzle = game.objects["Muzzle"][0]
+        player = game.objects["Player"][0]
+        self.assertAlmostEqual(muzzle.x, player.x, delta=0.1)
+        self.assertAlmostEqual(muzzle.y, player.y + 20, delta=0.1)
+        self.assertAlmostEqual(muzzle.angle, 90, delta=0.1)
+
+    def test_spawn_at_uses_attached_point_transform(self):
+        data = new_project()
+        data["types"] = {
+            "Muzzle": thing(4, 4, {"spawn_point": {}}),
+            "Shot": thing(8, 8, {"bullet": {"speed": 100}}),
+        }
+        data["instances"] = [
+            {"type": "Muzzle", "x": 180, "y": 90, "angle": 35},
+        ]
+        data["rules"] = [{
+            "id": "fire", "when": {"op": "start", "args": []},
+            "if": [], "do": [{"op": "spawn_at", "args": ["Shot", "Muzzle"]}],
+            "else": [], "sub": [],
+        }]
+        game = Game(validate(data), Input())
+        game.step()
+        shot = game.objects["Shot"][0]
+        self.assertAlmostEqual(shot.x, 180)
+        self.assertAlmostEqual(shot.y, 90)
+        self.assertAlmostEqual(shot.angle, 35)
+
+    def test_respawn_restores_dead_instance_at_respawn_point(self):
+        game = make_game(
+            {"Player": thing(20, 30), "Checkpoint": thing(4, 4, {"respawn_point": {}})},
+            [{"type": "Player", "x": 10, "y": 10},
+             {"type": "Checkpoint", "x": 240, "y": 180, "angle": 270}],
+        )
+        player = game.objects["Player"][0]
+        player.alive = False
+        player.w, player.h = 4, 5
+        ACTIONS["respawn_at"].fn(game, {}, "Player", "Checkpoint")
+        self.assertTrue(player.alive)
+        self.assertEqual((player.x, player.y), (240, 180))
+        self.assertEqual((player.w, player.h), (20, 30))
+        self.assertEqual(player.angle, 270)
+        self.assertEqual((player.vx, player.vy), (0, 0))
+
+    def test_set_transform_updates_position_size_and_rotation(self):
+        game = make_game(
+            {"Actor": thing()}, [{"type": "Actor", "x": 0, "y": 0}]
+        )
+        actor = game.objects["Actor"][0]
+        ACTIONS["set_transform"].fn(game, actor, 120, 80, 64, 48, 450)
+        self.assertEqual((actor.x, actor.y, actor.w, actor.h, actor.angle),
+                         (120, 80, 64, 48, 90))
 
     def test_platform_double_jump_is_configurable(self):
         keys = Input()
