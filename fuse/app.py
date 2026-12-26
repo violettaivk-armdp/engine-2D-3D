@@ -96,7 +96,10 @@ class App:
             self.leave_to_menu()
 
     def close(self):
-        """Release vector GPU resources while the window context is still current."""
+        """Release game jobs and vector GPU resources before destroying the window."""
+        game = getattr(self.screen, "game", None)
+        if game is not None:
+            game.close()
         self.renderer.close_vector_renderer(context_current=True)
 
     def tick(self, steps=1):
