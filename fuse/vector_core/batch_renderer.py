@@ -107,6 +107,24 @@ class VectorBatchRenderer:
         self.last_stats=VectorBatchStats(len(ordered),len(groups),len({i.asset_id for i in ordered}),len(self._gpu))
         return self.last_stats
 
+    def retain_assets(self, asset_ids) -> None:
+        """Release GPU assets not referenced by the completed frame."""
+        self._ensure_open()
+        retained = set(asset_ids)
+        errors = []
+        for asset_id in tuple(self._assets):
+            if asset_id in retained:
+                continue
+            resource = self._gpu.pop(asset_id, None)
+            self._assets.pop(asset_id, None)
+            if resource is not None and self._context_current:
+                try:
+                    self.driver.destroy_vector_asset(resource)
+                except Exception as exc:
+                    errors.append(exc)
+        if errors:
+            raise ExceptionGroup("failed to release unused vector assets", errors)
+
     def suspend_context(self) -> None:
         """Release GPU handles while the old context is current, retaining CPU recipes."""
         self._ensure_open()
