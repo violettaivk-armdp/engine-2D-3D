@@ -273,6 +273,10 @@ class Concept(unittest.TestCase):
         self.assertEqual(model.find_rule("r1")[0]["do"][-1]["args"][1], "1")
         model.undo()
         self.assertEqual(model.find_rule("r1")[0]["do"][-1]["args"][1], "2")
+        model.insert_item("r1", "do", "add_global", 0)
+        self.assertEqual(len(model.find_rule("r1")[0]["do"]), 4)
+        model.undo()
+        self.assertEqual(len(model.find_rule("r1")[0]["do"]), 3)
 
 
 if __name__ == "__main__":
