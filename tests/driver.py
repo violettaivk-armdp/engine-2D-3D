@@ -40,6 +40,25 @@ class Driver:
         self.post(pygame.MOUSEBUTTONUP, pos=(int(pos[0]), int(pos[1])), button=button)
         self.frame()
 
+    def drag(self, source, target):
+        self.frame()
+        for widget in (source, target):
+            if widget not in self.editor.areas:
+                raise AssertionError(f"нет виджета для drag: {widget}")
+        sx, sy, sw, sh = self.editor.areas[source][0]
+        tx, ty, tw, th = self.editor.areas[target][0]
+        start = (int(sx + sw / 2), int(sy + sh / 2))
+        finish = (int(tx + tw / 2), int(ty + th / 2))
+        self.post(pygame.MOUSEBUTTONDOWN, pos=start, button=1)
+        self.frame()
+        self.post(pygame.MOUSEMOTION, pos=finish,
+                  rel=(finish[0] - start[0], finish[1] - start[1]), buttons=(1, 0, 0))
+        self.frame()
+        preview = (self.editor.block_drag, self.editor.block_drop_target)
+        self.post(pygame.MOUSEBUTTONUP, pos=finish, button=1)
+        self.frame()
+        return preview
+
     def click(self, widget):
         self.frame()
         if widget not in self.editor.areas:
