@@ -371,6 +371,27 @@ class Editor(Screen):
         if self.selected is not None:
             self.selected = self.model.duplicate_instance(self.selected)
 
+    def delete_instance_at(self, index):
+        self.model.delete_instance(index)
+        if self.selected == index:
+            self.selected = None
+        elif self.selected is not None and self.selected > index:
+            self.selected -= 1
+
+    def select_instance(self, index):
+        self.selected = index
+        self.selected_type = self.model.data["instances"][index]["type"]
+        self.brush = None
+
+    def move_selected_layer(self, step):
+        if self.selected is None:
+            return
+        index = self.selected
+        target = index + step
+        self.model.move_instance_order(index, step)
+        if 0 <= target < len(self.model.data["instances"]):
+            self.selected = target
+
     def delete_type(self, name):
         self.safely(self.model.delete_type, name)
         if name not in self.model.data["types"]:
@@ -753,6 +774,22 @@ class Editor(Screen):
         self.r.box(side[0], side[1], side[2], header_h, (27, 34, 49))
         heading = self.fit("ИНСПЕКТОР  /  ОБЪЕКТЫ", side[2] - 16, self.font)
         self.r.text(heading, x0, side[1] + 3, self.font, (190, 205, 232))
+        scene_instances = [
+            index for index, item in enumerate(data["instances"])
+            if item.get("scene", "main") == self.scene
+        ]
+        if scene_instances:
+            flow.newline()
+            self.text_at("ЭКЗЕМПЛЯРЫ СЦЕНЫ", x0, flow.y)
+            flow.newline()
+            for index in scene_instances:
+                item = data["instances"][index]
+                label = f"{index + 1}. {item['type']}"
+                self.put(flow, f"insp.instance.{index}", label,
+                         lambda n=index: self.select_instance(n),
+                         ACCENT if self.selected == index else CARD, side)
+                self.put(flow, f"insp.instance.{index}.del", "×",
+                         lambda n=index: self.delete_instance_at(n), BAD, side)
         if self.selected is not None and self.selected < len(data["instances"]):
             instance = data["instances"][self.selected]
             context = f"Экземпляр #{self.selected + 1} · {instance['type']} · {self.scene}"
@@ -769,6 +806,8 @@ class Editor(Screen):
         for name in data["types"]:
             self.put(flow, f"type.{name}", name, lambda n=name: self.choose_type(n),
                      ACCENT if self.brush == name else GOOD if self.selected_type == name else CHIP, side)
+            self.put(flow, f"type.{name}.copy", "Копия",
+                     lambda n=name: self.safely(self.model.duplicate_type, n), CHIP, side)
             self.put(flow, f"type.{name}.del", "×", lambda n=name: self.delete_type(n), BAD, side)
         if not data["types"]:
             self.text_at("Добавьте объект кнопкой «+ объект»", x0, flow.y)
@@ -780,6 +819,10 @@ class Editor(Screen):
                      self.duplicate_selected, CHIP, side)
             self.put(flow, "insp.instance.delete", "Удалить экземпляр",
                      self.delete_selected, BAD, side)
+            self.put(flow, "insp.instance.back", "На задний план",
+                     lambda: self.move_selected_layer(-1), CHIP, side)
+            self.put(flow, "insp.instance.front", "На передний план",
+                     lambda: self.move_selected_layer(1), CHIP, side)
             flow.newline()
             for key in ("x", "y", "w", "h"):
                 value = instance.get(key, spec[key])
