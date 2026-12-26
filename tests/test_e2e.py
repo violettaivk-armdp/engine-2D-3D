@@ -378,6 +378,8 @@ class E2E(unittest.TestCase):
 
         d.enter("tool.type", "UITemp")
         self.assertIn("UITemp", editor.model.data["types"])
+        editor.side_scroll = 0
+        d.frame()
         d.click("type.UITemp")
         d.enter("insp.newvar", "health=10")
         self.assertEqual(editor.model.data["types"]["UITemp"]["vars"]["health"], 10.0)
@@ -393,6 +395,8 @@ class E2E(unittest.TestCase):
         d.click("insp.instance.delete")
         self.assertEqual(len(editor.model.data["instances"]), len(self.data["instances"]) + 1)
 
+        editor.side_scroll = 0
+        d.frame()
         d.click("type.UITemp.del")
         self.assertNotIn("UITemp", editor.model.data["types"])
         self.assertEqual(len(editor.model.data["instances"]), len(self.data["instances"]))
