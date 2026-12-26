@@ -119,10 +119,7 @@ def respawn_at(rt, sel, obj, point_type):
     point = rt.first(sel, point_type)
     if not point.alive or not ({"spawn_point", "respawn_point"} & set(point.behaviors)):
         return
-    targets = (
-        list(sel[obj]) if obj in sel else
-        list(rt.objects.get(obj, ())) + list(rt.dead_objects.get(obj, ()))
-    )
+    targets = list(sel[obj]) if obj in sel else list(rt.dead_objects.get(obj, ()))[:1]
     dead = rt.dead_objects.setdefault(obj, [])
     for inst in targets:
         inst.x, inst.y = point.x, point.y
