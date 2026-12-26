@@ -368,5 +368,38 @@ class E2E(unittest.TestCase):
         self.assertIsNone(preview[1])
         self.assertEqual(d.editor.model.find_rule("r1")[0]["do"], before)
 
+    def test_h22_resource_lifecycle_is_available_through_editor_widgets(self):
+        d, editor = self.d, self.d.editor
+
+        d.enter("tool.var", "ui_temp=7")
+        self.assertEqual(editor.model.data["variables"]["ui_temp"], 7.0)
+        d.click("insp.global.ui_temp.del")
+        self.assertNotIn("ui_temp", editor.model.data["variables"])
+
+        d.enter("tool.type", "UITemp")
+        self.assertIn("UITemp", editor.model.data["types"])
+        d.click("type.UITemp")
+        d.enter("insp.newvar", "health=10")
+        self.assertEqual(editor.model.data["types"]["UITemp"]["vars"]["health"], 10.0)
+        d.click("insp.var.health.del")
+        self.assertNotIn("health", editor.model.data["types"]["UITemp"]["vars"])
+
+        d.place("UITemp", 120, 120)
+        self.assertEqual(len(editor.model.data["instances"]), len(self.data["instances"]) + 1)
+        index = len(editor.model.data["instances"]) - 1
+        d.click(f"insp.instance.{index}")
+        d.click("insp.instance.copy")
+        self.assertEqual(len(editor.model.data["instances"]), len(self.data["instances"]) + 2)
+        d.click("insp.instance.delete")
+        self.assertEqual(len(editor.model.data["instances"]), len(self.data["instances"]) + 1)
+
+        d.click("type.UITemp.del")
+        self.assertNotIn("UITemp", editor.model.data["types"])
+        self.assertEqual(len(editor.model.data["instances"]), len(self.data["instances"]))
+
+        editor.model.undo()
+        self.assertIn("UITemp", editor.model.data["types"])
+        self.assertEqual(len(editor.model.data["instances"]), len(self.data["instances"]) + 1)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
