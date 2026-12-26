@@ -447,8 +447,8 @@ class Editor(Screen):
         self.r.clip(self.to_pixels(self.panel))
         header_h = self.row + 12
         self.r.box(self.panel[0], self.panel[1], self.panel[2], header_h, (27, 34, 49))
-        self.r.text("ЛОГИКА  /  СОБЫТИЯ", self.panel[0] + 8, self.panel[1] + 3, self.font,
-                    (190, 205, 232))
+        heading = self.fit("ЛОГИКА  /  СОБЫТИЯ · СВЕРХУ ВНИЗ", self.panel[2] - 16, self.font)
+        self.r.text(heading, self.panel[0] + 8, self.panel[1] + 3, self.font, (190, 205, 232))
         caption = self.fit(self.focus_caption(), self.panel[2] - 16, self.font - 2)
         self.r.text(caption, self.panel[0] + 8, self.panel[1] + self.bh * 0.85, self.font - 2, DIM)
         start = self.panel[1] + header_h + 4 - self.scroll
@@ -532,7 +532,8 @@ class Editor(Screen):
         x0, right = side[0] + 8, side[0] + side[2] - 6
         header_h = self.row + 12
         self.r.box(side[0], side[1], side[2], header_h, (27, 34, 49))
-        self.r.text("ИНСПЕКТОР  /  ОБЪЕКТЫ", x0, side[1] + 3, self.font, (190, 205, 232))
+        heading = self.fit("ИНСПЕКТОР  /  ОБЪЕКТЫ", side[2] - 16, self.font)
+        self.r.text(heading, x0, side[1] + 3, self.font, (190, 205, 232))
         if self.selected is not None and self.selected < len(data["instances"]):
             instance = data["instances"][self.selected]
             context = f"Экземпляр #{self.selected + 1} · {instance['type']} · {self.scene}"
