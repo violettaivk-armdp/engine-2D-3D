@@ -1071,7 +1071,7 @@ class Editor(Screen):
         self.clamp_camera()
         self.r.view(rect, visible, origin=self.camera)
         # Индексы совпадают с data["instances"]: чужие сцены заменены на None
-        everything = [Instance(d["type"], data["types"][d["type"]], d["x"], d["y"], d.get("w"), d.get("h"))
+        everything = [Instance(d["type"], data["types"][d["type"]], d["x"], d["y"], d.get("w"), d.get("h"), d.get("angle"))
                       if d.get("scene", "main") == self.scene else None for d in data["instances"]]
         items = [i for i in everything if i]
         for item in items:
