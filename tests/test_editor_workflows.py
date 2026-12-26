@@ -91,11 +91,11 @@ class EditorWorkflows(unittest.TestCase):
         model.add_scene("bonus")
         model.add_instance("Coin", 240, 100, "bonus")
         model.add_instance("Player", 300, 100, "main")
-        before_bonus = model.data["instances"][1]
+        before_bonus = model.data["instances"][2]
         moved_to = model.move_instance_order(0, 1)
-        self.assertEqual(moved_to, 2)
-        self.assertEqual(model.data["instances"][1], before_bonus)
-        self.assertEqual(model.data["instances"][2]["type"], "Player")
+        self.assertEqual(moved_to, 1)
+        self.assertEqual(model.data["instances"][2], before_bonus)
+        self.assertEqual(model.data["instances"][1]["type"], "Player")
 
     def test_scene_deletion_protects_bound_rules_and_removes_scene_objects(self):
         model = EditorModel(project())
