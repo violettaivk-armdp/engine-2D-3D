@@ -109,7 +109,7 @@ class VectorSceneBridge:
 
     def draw(
         self, renderer, project, instances: Iterable, base_dir=".", camera=(0, 0), size=None,
-        *, background_origin=(0, 0), legacy_camera=None,
+        *, background_origin=(0, 0), legacy_camera=None, legacy_view_origin=(0, 0),
     ):
         """Draw a complete game scene, preserving order across vector and legacy assets."""
         world_size = tuple(size or project["size"])
@@ -140,8 +140,9 @@ class VectorSceneBridge:
                 flush_vectors()
                 renderer.flush()
                 x, y = (
-                    (instance.x, instance.y) if instance.fixed
-                    else (instance.x - legacy_camera[0], instance.y - legacy_camera[1])
+                    (instance.x + legacy_view_origin[0], instance.y + legacy_view_origin[1])
+                    if instance.fixed else
+                    (instance.x - legacy_camera[0], instance.y - legacy_camera[1])
                 )
                 if instance.shape == "text":
                     renderer.text(
