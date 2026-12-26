@@ -119,7 +119,11 @@ def respawn_at(rt, sel, obj, point_type):
     point = rt.first(sel, point_type)
     if not point.alive or not ({"spawn_point", "respawn_point"} & set(point.behaviors)):
         return
-    targets = sel.get(obj, rt.objects.get(obj, ()))
+    targets = (
+        list(sel[obj]) if obj in sel else
+        list(rt.objects.get(obj, ())) + list(rt.dead_objects.get(obj, ()))
+    )
+    dead = rt.dead_objects.setdefault(obj, [])
     for inst in targets:
         inst.x, inst.y = point.x, point.y
         inst.w, inst.h = inst.initial_size
@@ -130,6 +134,10 @@ def respawn_at(rt, sel, obj, point_type):
         inst.behavior_state.clear()
         if "bullet" in inst.behaviors:
             inst.behavior_state["bullet"] = {"initialized": False, "angle": point.angle}
+        if inst not in rt.objects[obj]:
+            rt.objects[obj].append(inst)
+        if inst in dead:
+            dead.remove(inst)
 
 
 @action("attach_to", "прикрепить к объекту", "global",
