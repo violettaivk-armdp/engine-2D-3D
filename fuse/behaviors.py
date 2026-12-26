@@ -91,7 +91,8 @@ def attached(rt, inst, props, solids):
         return
     parent = state["parent"]
     if not parent.alive:
-        inst.behavior_state.pop("attached", None)
+        if "respawnable" not in parent.behaviors:
+            inst.behavior_state.pop("attached", None)
         return
     ox, oy = state["x"], state["y"]
     if state["inherit_rotation"]:
