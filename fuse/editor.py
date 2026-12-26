@@ -13,7 +13,8 @@ from .controls import Controls
 from .editor_model import EditorModel
 from .platform import letterbox
 from .registry import ACTIONS, BEHAVIORS, CONDITIONS, TRIGGERS
-from .runtime import Game, draw_scene
+from .runtime import Game
+from .vector_core.scene import VectorSceneBridge
 from .ui import ACCENT, BAD, CARD, CHIP, DIM, GOOD, Flow, Screen, inside
 from .world import Instance
 
@@ -42,6 +43,8 @@ class Editor(Screen):
         self.leave_armed = False
         self.base_dir = os.path.dirname(os.path.abspath(path))
         self.model = EditorModel(data)
+        self.vector_library = copy.deepcopy(data.get("vector_library"))
+        self.vector_scene = VectorSceneBridge(self.vector_library)
         self.model.listeners.append(self._on_change)
         self.game = None
         self.brush = self.selected_type = self.selected = None
@@ -64,6 +67,9 @@ class Editor(Screen):
         self.controls = Controls()
 
     def _on_change(self, data):
+        if data.get("vector_library") != self.vector_library:
+            self.vector_library = copy.deepcopy(data.get("vector_library"))
+            self.vector_scene = VectorSceneBridge(self.vector_library)
         if self.game:
             self.game.reload_logic(data)
 
@@ -924,7 +930,10 @@ class Editor(Screen):
         for item in items:
             if item.shape == "text" and not item.text:
                 item.text = item.type
-        draw_scene(self.r, data, items, self.base_dir, size=world)
+        self.vector_scene.draw(
+            self.r, data, items, self.base_dir, camera=self.camera, size=world,
+            background_origin=self.camera, legacy_camera=(0, 0),
+        )
         if self.selected is not None and self.selected < len(everything) and everything[self.selected]:
             i = everything[self.selected]
             scale = visible[0] / rect[2]
