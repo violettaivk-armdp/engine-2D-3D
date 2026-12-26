@@ -414,6 +414,17 @@ class Editor(Screen):
         """Подпись, выровненная по середине строки кнопок."""
         self.r.text(text, x, y + (self.bh - self.font * 0.68) / 2, self.font, color)
 
+    def item_menu(self, rid, section, index):
+        actions = {
+            "up": ("Переместить выше", lambda: self.model.move_item(rid, section, index, -1)),
+            "down": ("Переместить ниже", lambda: self.model.move_item(rid, section, index, 1)),
+            "copy": ("Дублировать блок", lambda: self.model.duplicate_item(rid, section, index)),
+            "delete": ("Удалить блок", lambda: self.model.remove_item(rid, section, index)),
+        }
+        self.picker = ("Блок · " + rid, [(key, value[0]) for key, value in actions.items()],
+                       lambda key: actions[key][1]())
+        self.picker_scroll = 0
+
     def draw_item(self, rule, section, index, item, x, y):
         rid, m = rule["id"], self.model
         table = CONDITIONS if section == "if" else ACTIONS
@@ -422,6 +433,9 @@ class Editor(Screen):
         right = self.panel[0] + self.panel[2] - 6
         indent = 60 if self.touch else 52
         flow = Flow(x + indent, y, right, self.row)
+        block_color = (48, 76, 112) if section == "do" else (62, 66, 92)
+        self.r.box(x + indent - 5, y - 2, max(0, right - x - indent + 10), self.bh + 4, block_color)
+        self.r.box(x + indent - 9, y + self.bh / 2 - 3, 8, 6, block_color)
         self.put(flow, key + ".del", "×", lambda: m.remove_item(rid, section, index), (60, 40, 48), self.panel)
         label = spec.label if spec else item["op"]
         if section == "if":
@@ -430,7 +444,7 @@ class Editor(Screen):
             color = GOOD if self.is_live(self.game.hit if self.game else {}, f"{rid}.{index}") else CARD
             self.put(flow, key + ".not", label, lambda: m.toggle_not(rid, index), color, self.panel)
         else:
-            self.put(flow, key + ".op", label, lambda: None, CARD, self.panel)
+            self.put(flow, key + ".op", label, lambda: self.item_menu(rid, section, index), CARD, self.panel)
         for a, ((_, kind), value) in enumerate(zip(m.params(spec, item["args"]) if spec else (), item["args"])):
             self.arg_widget(f"{key}.a{a}", kind, value, item["args"], flow,
                             lambda v, a=a: m.set_arg(rid, section, index, a, v))
