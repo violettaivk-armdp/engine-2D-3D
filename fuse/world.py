@@ -3,7 +3,7 @@
 
 class Instance:
     __slots__ = ("type", "x", "y", "w", "h", "vx", "vy", "angle", "alive", "vars",
-                 "on_floor", "text", "color", "shape", "image", "vector_asset_id", "behaviors", "fixed")
+                 "on_floor", "behavior_state", "text", "color", "shape", "image", "vector_asset_id", "behaviors", "fixed")
 
     def __init__(self, type_name, spec, x, y, w=None, h=None):
         self.type, self.x, self.y = type_name, float(x), float(y)
@@ -11,6 +11,7 @@ class Instance:
         self.h = float(h or spec.get("h", 32))
         self.vx = self.vy = self.angle = 0.0
         self.alive, self.on_floor = True, False
+        self.behavior_state = {}
         self.vars = dict(spec.get("vars", {}))
         self.text = spec.get("text", "")
         self.apply_look(spec)
