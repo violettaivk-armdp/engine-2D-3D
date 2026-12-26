@@ -35,6 +35,7 @@ from .geometry_contract import GeometrySpace, GeometryTolerance, WORLD_SPACE, SC
 from .batch_renderer import VectorGPUDriver, VectorBatchRenderer, VectorBatchStats
 from .gpu_sdf import GPUSegment, GPU_CURVE_SDF_COMPUTE_GLSL, pack_path_segments, rasterize_gpu
 from .msdf_atlas import AtlasRegion, MSDFAtlas, MSDFAtlasBuilder
+from .scene import VectorSceneBridge
 
 def __getattr__(name):
     if name in {"MAX_VECTOR_SEGMENTS", "OpenGLVectorAsset", "PyOpenGLVectorDriver"}:
