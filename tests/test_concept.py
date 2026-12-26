@@ -269,6 +269,10 @@ class Concept(unittest.TestCase):
         self.assertEqual([item["args"][1] for item in model.find_rule("r1")[0]["do"]], ["1", "2"])
         model.duplicate_item("r1", "do", 0)
         self.assertEqual(len(model.find_rule("r1")[0]["do"]), 3)
+        model.move_item_to("r1", "do", 0, 3)
+        self.assertEqual(model.find_rule("r1")[0]["do"][-1]["args"][1], "1")
+        model.undo()
+        self.assertEqual(model.find_rule("r1")[0]["do"][-1]["args"][1], "2")
 
 
 if __name__ == "__main__":
