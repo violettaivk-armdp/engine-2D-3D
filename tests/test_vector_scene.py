@@ -97,10 +97,11 @@ def test_scene_draw_keeps_vector_and_legacy_text_painter_order():
     bridge.draw(renderer, project, objects, camera=(5, 10))
 
     kinds = [event[0] for event in renderer.events]
-    assert kinds == ["vector", "vector", "flush", "text", "vector"]
-    first_object_batch = renderer.events[1][2]
-    assert first_object_batch.ordered[0].transform.tx == 25
-    assert first_object_batch.ordered[0].transform.ty == 30
+    assert kinds == ["vector", "flush", "text", "vector"]
+    first_scene_batch = renderer.events[0][2]
+    assert len(first_scene_batch.ordered) == 2
+    assert first_scene_batch.ordered[1].transform.tx == 25
+    assert first_scene_batch.ordered[1].transform.ty == 30
 
 
 def test_missing_custom_asset_fails_before_gpu_submission():
