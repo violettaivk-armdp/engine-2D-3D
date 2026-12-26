@@ -530,7 +530,7 @@ class Editor(Screen):
         m, data, side = self.model, self.model.data, self.side
         self.r.clip(self.to_pixels(side))
         x0, right = side[0] + 8, side[0] + side[2] - 6
-        header_h = self.row + 8
+        header_h = self.row + 12
         self.r.box(side[0], side[1], side[2], header_h, (27, 34, 49))
         self.r.text("ИНСПЕКТОР  /  ОБЪЕКТЫ", x0, side[1] + 3, self.font, (190, 205, 232))
         if self.selected is not None and self.selected < len(data["instances"]):
