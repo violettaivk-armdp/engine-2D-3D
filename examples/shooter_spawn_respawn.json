@@ -160,7 +160,8 @@
           "acceleration": 180,
           "deceleration": 160,
           "turn_speed": 150
-        }
+        },
+        "respawnable": {}
       },
       "vars": {}
     },
