@@ -53,6 +53,8 @@ def validate(data):
             raise ProjectError("vector_library must be an object")
         try:
             from .vector_core.asset_store import VectorAssetStore
+            from .vector_core.gpu_sdf import pack_path_segments
+            from .vector_core.opengl_driver import MAX_VECTOR_SEGMENTS
             vector_store = VectorAssetStore.from_dict(data["vector_library"])
         except (KeyError, TypeError, ValueError) as exc:
             raise ProjectError(f"invalid vector_library: {exc}") from exc
@@ -63,9 +65,14 @@ def validate(data):
             if not isinstance(vector_asset, str) or not vector_asset or vector_store is None:
                 raise ProjectError(f"{name}: vector_asset requires a valid vector_library")
             try:
-                vector_store.get(vector_asset)
+                asset = vector_store.get(vector_asset)
             except KeyError as exc:
                 raise ProjectError(f"{name}: unknown vector asset {vector_asset!r}") from exc
+            segment_count = len(pack_path_segments(asset.path))
+            if not segment_count or segment_count > MAX_VECTOR_SEGMENTS:
+                raise ProjectError(
+                    f"{name}: vector asset {vector_asset!r} must contain 1..{MAX_VECTOR_SEGMENTS} segments"
+                )
         for var in spec.get("vars", {}):
             check_name(var)
         # Дописываем пропуски: остальной код не должен проверять каждое поле
