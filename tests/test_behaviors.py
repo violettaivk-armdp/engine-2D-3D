@@ -274,6 +274,15 @@ class BuiltinBehaviors(unittest.TestCase):
         self.assertEqual(player.angle, 270)
         self.assertEqual((player.vx, player.vy), (0, 0))
 
+    def test_rotated_instance_hit_test_uses_transformed_bounds(self):
+        game = make_game(
+            {"Actor": thing(40, 10)},
+            [{"type": "Actor", "x": 100, "y": 100, "angle": 90}],
+        )
+        actor = game.objects["Actor"][0]
+        self.assertIs(game.instance_at("Actor", 100, 118), actor)
+        self.assertIsNone(game.instance_at("Actor", 118, 100))
+
     def test_set_transform_updates_position_size_and_rotation(self):
         game = make_game(
             {"Actor": thing()}, [{"type": "Actor", "x": 0, "y": 0}]
