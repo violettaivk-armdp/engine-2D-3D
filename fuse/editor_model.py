@@ -304,6 +304,16 @@ class EditorModel:
         items.append({"op": op, "args": self.defaults(table[op])})
         self._changed()
 
+    def insert_item(self, rule_id, section, op, index=None):
+        table = CONDITIONS if section == "if" else ACTIONS
+        if op not in table:
+            raise ProjectError(f"неизвестный блок «{op}»")
+        items = self.find_rule(rule_id)[0].setdefault(section, [])
+        target = len(items) if index is None else min(max(int(index), 0), len(items))
+        self._snapshot()
+        items.insert(target, {"op": op, "args": self.defaults(table[op])})
+        self._changed()
+
     def set_arg(self, rule_id, section, index, arg, value):
         self._snapshot()
         rule = self.find_rule(rule_id)[0]
