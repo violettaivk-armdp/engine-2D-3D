@@ -95,7 +95,7 @@ def attached(rt, inst, props, solids):
             inst.behavior_state.pop("attached", None)
         return
     ox, oy = state["x"], state["y"]
-    scale_x = parent.w / parent.initial_size[0] if state["inherit_scale"] else 1.0
+    scale_x = parent.w / parent.initial_size[0] if state.get("inherit_scale", False) else 1.0
     scale_y = parent.h / parent.initial_size[1] if state["inherit_scale"] else 1.0
     inst.w = inst.initial_size[0] * scale_x
     inst.h = inst.initial_size[1] * scale_y
