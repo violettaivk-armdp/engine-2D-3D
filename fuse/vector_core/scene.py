@@ -107,13 +107,16 @@ class VectorSceneBridge:
             self._assets[asset_id] = asset
         return asset
 
-    def draw(self, renderer, project, instances: Iterable, base_dir=".", camera=(0, 0), size=None):
+    def draw(
+        self, renderer, project, instances: Iterable, base_dir=".", camera=(0, 0), size=None,
+        *, background_origin=(0, 0), legacy_camera=None,
+    ):
         """Draw a complete game scene, preserving order across vector and legacy assets."""
         world_size = tuple(size or project["size"])
         background = self._background(project["background"], world_size)
         background_instance = VectorInstance(
             background.asset_id,
-            Affine2D.translation(0, 0),
+            Affine2D.translation(-background_origin[0], -background_origin[1]),
             1.0,
             0,
         )
@@ -129,6 +132,7 @@ class VectorSceneBridge:
                 )
                 assets, batch_instances = {}, []
 
+        legacy_camera = camera if legacy_camera is None else legacy_camera
         for instance in instances:
             if not instance.alive:
                 continue
@@ -137,7 +141,7 @@ class VectorSceneBridge:
                 renderer.flush()
                 x, y = (
                     (instance.x, instance.y) if instance.fixed
-                    else (instance.x - camera[0], instance.y - camera[1])
+                    else (instance.x - legacy_camera[0], instance.y - legacy_camera[1])
                 )
                 if instance.shape == "text":
                     renderer.text(
