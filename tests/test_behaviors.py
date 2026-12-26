@@ -241,11 +241,14 @@ class BuiltinBehaviors(unittest.TestCase):
             "else": [], "sub": [],
         }]
         game = Game(validate(data), Input())
+        point = game.objects["Muzzle"][0]
+        point.w, point.h = 8, 8
         game.step()
         shot = game.objects["Shot"][0]
         self.assertAlmostEqual(shot.x, 180)
         self.assertAlmostEqual(shot.y, 90)
         self.assertAlmostEqual(shot.angle, 35)
+        self.assertEqual((shot.w, shot.h), (16, 16))
         game.step()
         self.assertGreater(shot.x, 180)
         self.assertGreater(shot.y, 90)
@@ -259,13 +262,15 @@ class BuiltinBehaviors(unittest.TestCase):
         player = game.objects["Player"][0]
         player.alive = False
         player.w, player.h = 4, 5
+        checkpoint = game.objects["Checkpoint"][0]
+        checkpoint.w, checkpoint.h = 8, 8
         game.step()
         self.assertNotIn(player, game.objects["Player"])
         self.assertIn(player, game.dead_objects["Player"])
         ACTIONS["respawn_at"].fn(game, {}, "Player", "Checkpoint")
         self.assertTrue(player.alive)
         self.assertEqual((player.x, player.y), (240, 180))
-        self.assertEqual((player.w, player.h), (20, 30))
+        self.assertEqual((player.w, player.h), (40, 60))
         self.assertEqual(player.angle, 270)
         self.assertEqual((player.vx, player.vy), (0, 0))
 
