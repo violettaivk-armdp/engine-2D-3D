@@ -95,13 +95,18 @@ def attached(rt, inst, props, solids):
             inst.behavior_state.pop("attached", None)
         return
     ox, oy = state["x"], state["y"]
+    scale_x = parent.w / parent.initial_size[0] if state["inherit_scale"] else 1.0
+    scale_y = parent.h / parent.initial_size[1] if state["inherit_scale"] else 1.0
+    inst.w = inst.initial_size[0] * scale_x
+    inst.h = inst.initial_size[1] * scale_y
     if state["inherit_rotation"]:
         radians = math.radians(parent.angle)
-        inst.x = parent.x + ox * math.cos(radians) - oy * math.sin(radians)
-        inst.y = parent.y + ox * math.sin(radians) + oy * math.cos(radians)
+        local_x, local_y = ox * scale_x, oy * scale_y
+        inst.x = parent.x + local_x * math.cos(radians) - local_y * math.sin(radians)
+        inst.y = parent.y + local_x * math.sin(radians) + local_y * math.cos(radians)
         inst.angle = (parent.angle + state["angle"]) % 360.0
     else:
-        inst.x, inst.y = parent.x + ox, parent.y + oy
+        inst.x, inst.y = parent.x + ox * scale_x, parent.y + oy * scale_y
 
 
 @behavior("platform", "Платформер", speed=220, acceleration=1200, deceleration=1600,
