@@ -1,0 +1,254 @@
+{
+  "format": 1,
+  "name": "Shooter — Spawn и Respawn",
+  "size": [
+    960,
+    540
+  ],
+  "background": [
+    18,
+    24,
+    36
+  ],
+  "input": {
+    "left": [
+      "left",
+      "a"
+    ],
+    "right": [
+      "right",
+      "d"
+    ],
+    "up": [
+      "up",
+      "w"
+    ],
+    "down": [
+      "down",
+      "s"
+    ],
+    "jump": [
+      "space",
+      "up",
+      "w"
+    ],
+    "fire": [
+      "space",
+      "z"
+    ],
+    "respawn": [
+      "r"
+    ]
+  },
+  "touch": {
+    "left": [
+      0,
+      0.5,
+      0.2,
+      0.5
+    ],
+    "right": [
+      0.2,
+      0.5,
+      0.2,
+      0.5
+    ],
+    "jump": [
+      0.6,
+      0.5,
+      0.4,
+      0.5
+    ],
+    "fire": [
+      0.8,
+      0.5,
+      0.2,
+      0.5
+    ]
+  },
+  "variables": {},
+  "rules": [
+    {
+      "id": "attach_points",
+      "when": {
+        "op": "start",
+        "args": []
+      },
+      "if": [],
+      "do": [
+        {
+          "op": "attach_to",
+          "args": [
+            "Muzzle",
+            "Player",
+            "24",
+            "0",
+            "True"
+          ]
+        },
+        {
+          "op": "attach_to",
+          "args": [
+            "Checkpoint",
+            "Player",
+            "-20",
+            "20",
+            "True"
+          ]
+        }
+      ],
+      "else": [],
+      "sub": []
+    },
+    {
+      "id": "fire",
+      "when": {
+        "op": "pressed",
+        "args": [
+          "fire"
+        ]
+      },
+      "if": [],
+      "do": [
+        {
+          "op": "spawn_at",
+          "args": [
+            "Shot",
+            "Muzzle"
+          ]
+        }
+      ],
+      "else": [],
+      "sub": []
+    },
+    {
+      "id": "respawn",
+      "when": {
+        "op": "pressed",
+        "args": [
+          "respawn"
+        ]
+      },
+      "if": [],
+      "do": [
+        {
+          "op": "respawn_at",
+          "args": [
+            "Player",
+            "Checkpoint"
+          ]
+        }
+      ],
+      "else": [],
+      "sub": []
+    }
+  ],
+  "scenes": {},
+  "types": {
+    "Player": {
+      "w": 36,
+      "h": 28,
+      "color": [
+        80,
+        185,
+        255
+      ],
+      "shape": "rect",
+      "behaviors": {
+        "car": {
+          "max_speed": 220,
+          "acceleration": 180,
+          "deceleration": 160,
+          "turn_speed": 150
+        }
+      },
+      "vars": {}
+    },
+    "Muzzle": {
+      "w": 8,
+      "h": 8,
+      "color": [
+        255,
+        210,
+        90
+      ],
+      "shape": "circle",
+      "behaviors": {
+        "spawn_point": {},
+        "attached": {}
+      },
+      "vars": {}
+    },
+    "Checkpoint": {
+      "w": 10,
+      "h": 10,
+      "color": [
+        110,
+        235,
+        150
+      ],
+      "shape": "circle",
+      "behaviors": {
+        "respawn_point": {},
+        "attached": {}
+      },
+      "vars": {}
+    },
+    "Shot": {
+      "w": 12,
+      "h": 6,
+      "color": [
+        255,
+        235,
+        140
+      ],
+      "shape": "rect",
+      "behaviors": {
+        "bullet": {
+          "speed": 360,
+          "angle": 0,
+          "gravity": 0,
+          "bounce": 0
+        },
+        "offscreen": {}
+      },
+      "vars": {}
+    },
+    "Help": {
+      "w": 560,
+      "h": 24,
+      "color": [
+        225,
+        235,
+        250
+      ],
+      "shape": "text",
+      "text": "WASD / стрелки — движение и поворот · SPACE — огонь · R — respawn",
+      "behaviors": {},
+      "vars": {}
+    }
+  },
+  "instances": [
+    {
+      "type": "Player",
+      "x": 300,
+      "y": 270,
+      "angle": 0
+    },
+    {
+      "type": "Muzzle",
+      "x": 324,
+      "y": 270
+    },
+    {
+      "type": "Checkpoint",
+      "x": 280,
+      "y": 290
+    },
+    {
+      "type": "Help",
+      "x": 300,
+      "y": 36
+    }
+  ]
+}
