@@ -54,6 +54,7 @@ class Editor(Screen):
         self.block_drag = self.block_drop = None
         self.input_state = None  # (id, текст, функция применения)
         self.picker = None
+        self.picker_target = None
         self.scroll, self.side_scroll, self.picker_scroll = 0, 0, 0
         self.content_height, self.side_height = 0, 0
         self.tab = "rules"  # вкладка правой панели на телефоне
@@ -221,8 +222,15 @@ class Editor(Screen):
 
     def on_press(self, key, pos, button):
         parts = (key or "").split(".")
+        if button == 1 and self.picker and self.picker_target and len(parts) == 2 and parts[0] == "pick":
+            rid, section = self.picker_target
+            self.block_drag = ("palette", rid, section, parts[1])
+            self.block_drop = None
+            self.picker = None
+            self.picker_target = None
+            return True
         if button == 1 and len(parts) == 5 and parts[0] == "rule" and parts[2] in ("if", "do", "else") and parts[4] in ("op", "not") and parts[3].isdigit():
-            self.block_drag = (parts[1], parts[2], int(parts[3]))
+            self.block_drag = ("block", parts[1], parts[2], int(parts[3]))
             self.block_drop = None
             return True
         if key != "tool.menu":
@@ -242,13 +250,15 @@ class Editor(Screen):
 
     def on_drag(self, pos):
         if self.block_drag:
-            rid, section, source = self.block_drag
+            kind, rid, section, source = self.block_drag
             self.block_drop = None
             for key, (rect, _) in self.areas.items():
                 parts = key.split(".")
                 if parts[0] != "rule" or parts[1] != rid or not inside(rect, pos):
                     continue
-                if len(parts) == 5 and parts[2] == section and parts[4] in ("op", "not") and parts[3].isdigit():
+                if parts[2] != section:
+                    continue
+                if len(parts) == 5 and parts[4] in ("op", "not") and parts[3].isdigit():
                     self.block_drop = int(parts[3])
                     break
                 if len(parts) == 4 and parts[2] == "add_" + section:
@@ -277,8 +287,11 @@ class Editor(Screen):
 
     def on_release(self):
         if self.block_drag and self.block_drop is not None and self.pointer is None:
-            rid, section, source = self.block_drag
-            self.model.move_item_to(rid, section, source, self.block_drop)
+            kind, rid, section, source = self.block_drag
+            if kind == "palette":
+                self.model.insert_item(rid, section, source, self.block_drop)
+            else:
+                self.model.move_item_to(rid, section, source, self.block_drop)
         self.block_drag = self.block_drop = None
         self.drag = None
         self.pan_drag = None
@@ -416,8 +429,9 @@ class Editor(Screen):
         self.put(flow, key, str(value) or "?", cycle, (70, 64, 110), self.panel)
 
     # --- панель правил ----------------------------------------------------
-    def open_picker(self, title, table, choose):
+    def open_picker(self, title, table, choose, target=None):
         self.picker = (title, [(op, s.label) for op, s in table.items()], choose)
+        self.picker_target = target
         self.picker_scroll = 0
 
     def rule_menu(self, rid):
@@ -844,13 +858,14 @@ class Editor(Screen):
         self.r.box(left, top, width, height, CARD)
         self.r.text(title, left + 12, top + 16, 26)
         self.button("pick.close", "Закрыть", left + width - self.button_width("Закрыть") - 6, top + 6,
-                    lambda: setattr(self, "picker", None), BAD)
+                    lambda: (setattr(self, "picker", None), setattr(self, "picker_target", None)), BAD)
         area = (left, top + head, width, height - head - 4)
         self.region(area, "picker_scroll", content)
         self.r.clip(self.to_pixels(area))
         for index, (op, label) in enumerate(items):
             def pick(o=op):
                 self.picker = None
+                self.picker_target = None
                 self.safely(choose, o)
             y = area[1] + (index // columns) * row - self.picker_scroll
             if area[1] - row < y < area[1] + area[3]:
