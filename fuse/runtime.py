@@ -336,10 +336,13 @@ class Game:
             self.runtime_errors[rule.id] = f"{type(err).__name__}: {err}"
         self._prune_objects()
 
-    def _update_attachments(self, solids=None):
+    def _update_attachments(self, parent=None, solids=None):
         for items in list(self.objects.values()):
             for inst in items:
                 if not inst.alive or "attached" not in inst.behaviors:
+                    continue
+                state = inst.behavior_state.get("attached")
+                if parent is not None and (not state or state.get("parent") is not parent):
                     continue
                 try:
                     run_behavior(self, "attached", inst, inst.behaviors["attached"], solids)
@@ -374,7 +377,7 @@ class Game:
                 if inst.alive and "jumpthru" in inst.behaviors:
                     self.jumpthrus.update(inst)
         # Attachments resolve after movement so sockets follow the parent's final transform this tick.
-        self._update_attachments(solids)
+        self._update_attachments(solids=solids)
         self.follow()
         taps, self.taps = self.taps, []
         for x, y in taps:
