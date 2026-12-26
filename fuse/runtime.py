@@ -55,7 +55,10 @@ class Game:
         self.fired, self.hit, self.timers, self.seen = {}, {}, {}, {}
         self.signals, self.effect = [], ("none", 0.0)
         self.waiting, self.taps, self.off, self.depth = [], [], set(), 0
-        self.tasks, self.next_task_id = {}, 1\n        self.background_jobs, self.next_background_id = {}, 1
+        for job in getattr(self, "background_jobs", {}).values():
+            job.cancel()
+        self.background_jobs, self.next_background_id = {}, 1
+        self.tasks, self.next_task_id = {}, 1
         self.camera = (0.0, 0.0)
         self.follow()
 
