@@ -59,6 +59,33 @@ class Driver:
         self.frame()
         return preview
 
+    def finger_drag(self, source, target, finger_id=1):
+        self.frame()
+        for widget in (source, target):
+            if widget not in self.editor.areas:
+                raise AssertionError(f"нет виджета для finger drag: {widget}")
+        sx, sy, sw, sh = self.editor.areas[source][0]
+        tx, ty, tw, th = self.editor.areas[target][0]
+        width, height = self.window.size
+        k = self.editor.k
+
+        def normalized(point):
+            return point[0] * k / width, point[1] * k / height
+
+        start = normalized((sx + sw / 2, sy + sh / 2))
+        finish = normalized((tx + tw / 2, ty + th / 2))
+        self.post(pygame.FINGERDOWN, finger_id=finger_id, x=start[0], y=start[1],
+                  dx=0.0, dy=0.0, pressure=1.0)
+        self.frame()
+        self.post(pygame.FINGERMOTION, finger_id=finger_id, x=finish[0], y=finish[1],
+                  dx=finish[0] - start[0], dy=finish[1] - start[1], pressure=1.0)
+        self.frame()
+        preview = (self.editor.block_drag, self.editor.block_drop_target)
+        self.post(pygame.FINGERUP, finger_id=finger_id, x=finish[0], y=finish[1],
+                  dx=0.0, dy=0.0, pressure=0.0)
+        self.frame()
+        return preview
+
     def click(self, widget):
         self.frame()
         if widget not in self.editor.areas:
