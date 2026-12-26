@@ -195,6 +195,31 @@ class BuiltinBehaviors(unittest.TestCase):
         self.assertAlmostEqual(muzzle.y, player.y + 20 * math.sin(radians), delta=0.1)
         self.assertAlmostEqual(muzzle.angle, player.angle, delta=0.1)
 
+    def test_attached_points_resume_following_respawned_parent(self):
+        game = make_game(
+            {
+                "Player": thing(20, 20, {"respawnable": {}}),
+                "Muzzle": thing(4, 4, {"attached": {}}),
+                "Checkpoint": thing(4, 4, {"respawn_point": {}}),
+            },
+            [
+                {"type": "Player", "x": 100, "y": 100},
+                {"type": "Muzzle", "x": 120, "y": 100},
+                {"type": "Checkpoint", "x": 240, "y": 180, "angle": 270},
+            ],
+        )
+        player = game.objects["Player"][0]
+        muzzle = game.objects["Muzzle"][0]
+        ACTIONS["attach_to"].fn(game, {}, "Muzzle", "Player", 20, 0, True)
+        player.alive = False
+        game.step()
+        self.assertIn("attached", muzzle.behavior_state)
+        ACTIONS["respawn_at"].fn(game, {}, "Player", "Checkpoint")
+        game.step()
+        self.assertAlmostEqual(muzzle.x, 240, delta=0.1)
+        self.assertAlmostEqual(muzzle.y, 160, delta=0.1)
+        self.assertAlmostEqual(muzzle.angle, 270, delta=0.1)
+
     def test_spawn_at_uses_attached_point_transform(self):
         data = new_project()
         data["types"] = {
