@@ -42,6 +42,19 @@ class BuiltinBehaviors(unittest.TestCase):
         self.assertAlmostEqual(player.x - 100, player.y - 100, delta=0.1)
         self.assertAlmostEqual(player.x - 100, 240 / 2 ** 0.5, delta=1.0)
 
+    def test_car_accelerates_and_steers(self):
+        keys = Input()
+        game = make_game(
+            {"Car": thing(20, 12, {"car": {"acceleration": 240, "turn_speed": 120}})},
+            [{"type": "Car", "x": 100, "y": 100}],
+            input_=keys,
+        )
+        keys.held.update(("up", "right"))
+        step(game, 60)
+        car = game.objects["Car"][0]
+        self.assertGreater(car.x, 150)
+        self.assertGreater(car.angle, 0)
+
     def test_bullet_bounces_from_solid(self):
         game = make_game(
             {"Shot": thing(10, 10, {"bullet": {"speed": 300, "bounce": 1}}),
