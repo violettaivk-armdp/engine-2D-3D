@@ -7,6 +7,7 @@ flushed between vector runs so painter order is never changed.
 from __future__ import annotations
 
 from hashlib import sha256
+from dataclasses import replace
 import os
 from typing import Iterable
 
@@ -59,7 +60,9 @@ class VectorSceneBridge:
         if custom_id:
             if self._library is None:
                 raise KeyError(f"instance references vector asset {custom_id!r}, but project has no vector_library")
-            return self._library.get(custom_id)
+            asset = self._library.get(custom_id)
+            digest = sha256(repr(asset).encode("utf-8")).hexdigest()[:16]
+            return replace(asset, asset_id=f"{custom_id}.{digest}")
 
         shape = "circle" if instance.shape == "circle" else "rect"
         color = _rgba(instance.color)
@@ -114,10 +117,8 @@ class VectorSceneBridge:
             1.0,
             0,
         )
-        renderer.draw_vector_batch((background,), VectorRenderBatch((background_instance,)))
-
-        assets: dict[str, VectorAsset] = {}
-        batch_instances: list[VectorInstance] = []
+        assets: dict[str, VectorAsset] = {background.asset_id: background}
+        batch_instances: list[VectorInstance] = [background_instance]
         layer = 1
 
         def flush_vectors():
