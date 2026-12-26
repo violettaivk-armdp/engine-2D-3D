@@ -61,6 +61,19 @@ class _RuleCompiler:
                 continue
             if kind == "type":
                 self.type_name(value, spec)
+            elif kind == "background":
+                if value not in BACKGROUND_FUNCTIONS:
+                    raise ExprError(f"нет фоновой функции «{value}»")
+                codes.append(repr(str(value)))
+                continue
+            elif kind == "tasks":
+                names = [part.strip() for part in str(value).split(",") if part.strip()]
+                if len(names) < 2 or len(names) > 32:
+                    raise ExprError("нужно указать от 2 до 32 переменных задач через запятую")
+                if any(name not in self.project["variables"] or type(self.project["variables"][name]) not in (int, float) for name in names):
+                    raise ExprError("каждая задача должна храниться в числовой переменной")
+                codes.append("(" + ", ".join(f"rt.vars.get({name!r}, 0)" for name in names) + ")")
+                continue
             elif kind == "var":
                 if value not in self.project["variables"]:
                     raise ExprError(f"нет переменной «{value}»")
@@ -165,6 +178,23 @@ class _RuleCompiler:
                     if len(values) != 1 or values[0] not in self.project["variables"]:
                         raise ExprError("нужна переменная с идентификатором задачи")
                     self.emit(depth, f"yield from rt.wait_task(rt.vars[{values[0]!r}])")
+                elif spec.op == "join_tasks":
+                    tasks = self.arguments(spec, values, sel, None)[0]
+                    self.emit(depth, f"yield from rt.join_tasks({tasks})")
+                elif spec.op == "race_tasks":
+                    if len(values) != 2 or values[1] not in self.project["variables"]:
+                        raise ExprError("нужна переменная для ID победившей задачи")
+                    tasks = self.arguments(spec, values, sel, None)[0]
+                    self.emit(depth, f"rt.vars[{values[1]!r}] = yield from rt.race_tasks({tasks})")
+                elif spec.op == "start_background":
+                    if len(values) != 4 or values[0] not in self.project["variables"] or type(self.project["variables"][values[0]]) not in (int, float):
+                        raise ExprError("ID фоновой задачи нужно хранить в числовой переменной")
+                    args = self.arguments(spec, values, sel, None)
+                    self.emit(depth, f"rt.vars[{values[0]!r}] = rt.start_background({args[1]}, {args[2]}, {args[3]})")
+                elif spec.op == "wait_background":
+                    if len(values) != 2 or any(value not in self.project["variables"] for value in values):
+                        raise ExprError("нужны переменные фоновой задачи и результата")
+                    self.emit(depth, f"rt.vars[{values[1]!r}] = yield from rt.wait_background(rt.vars[{values[0]!r}])")
                 elif spec.kind == "instance":
                     type_name = self.type_name(values[0], spec)
                     args = self.arguments(spec, values, sel, type_name)[1:]
