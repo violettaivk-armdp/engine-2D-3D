@@ -304,9 +304,10 @@ class Renderer:
         for asset in assets:
             self._vector_batch_renderer.register_asset(asset)
         x, y, width, height = self.view_rect
-        bottom = self.frame_size[1] - y - height
+        bottom = self._height() - y - height
+        target = self.fbo if self.target is not None else 0
         self._vector_driver.set_render_state(
-            0, (width, height), pan, zoom, viewport_origin=(x, bottom)
+            target, (width, height), pan, zoom, viewport_origin=(x, bottom)
         )
         stats = self._vector_batch_renderer.render(batch)
         self.texture = None
