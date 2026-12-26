@@ -218,6 +218,11 @@ class Editor(Screen):
             self.game.tap(x, y)
 
     def on_press(self, key, pos, button):
+        parts = (key or "").split(".")
+        if button == 1 and len(parts) == 5 and parts[0] == "rule" and parts[2] in ("if", "do", "else") and parts[4] == "op" and parts[3].isdigit():
+            self.block_drag = (parts[1], parts[2], int(parts[3]))
+            self.block_drop = None
+            return True
         if key != "tool.menu":
             self.leave_armed = False
         if button == 1 and self.on_scene(key, pos):
@@ -234,6 +239,14 @@ class Editor(Screen):
         return False
 
     def on_drag(self, pos):
+        if self.block_drag:
+            rid, section, source = self.block_drag
+            for key, (rect, _) in self.areas.items():
+                parts = key.split(".")
+                if len(parts) == 5 and parts[0] == "rule" and parts[1] == rid and parts[2] == section and parts[4] == "op" and parts[3].isdigit() and inside(rect, pos):
+                    self.block_drop = int(parts[3])
+                    break
+            return
         if self.pan_drag and self.pointer["moved"]:
             start, origin = self.pan_drag
             rect = self.scene_rect()
@@ -255,6 +268,10 @@ class Editor(Screen):
             self.drag[3] = False
 
     def on_release(self):
+        if self.block_drag and self.block_drop is not None and self.pointer is None:
+            rid, section, source = self.block_drag
+            self.model.move_item_to(rid, section, source, self.block_drop)
+        self.block_drag = self.block_drop = None
         self.drag = None
         self.pan_drag = None
 
@@ -435,6 +452,7 @@ class Editor(Screen):
         flow = Flow(x + indent, y, right, self.row)
         block_color = (48, 76, 112) if section == "do" else (62, 66, 92)
         self.r.box(x + indent - 5, y - 2, max(0, right - x - indent + 10), self.bh + 4, block_color)
+        self.r.box(x + indent - 9, y - 2, 4, self.bh + 4, block_color)
         self.r.box(x + indent - 9, y + self.bh / 2 - 3, 8, 6, block_color)
         self.put(flow, key + ".del", "×", lambda: m.remove_item(rid, section, index), (60, 40, 48), self.panel)
         label = spec.label if spec else item["op"]
