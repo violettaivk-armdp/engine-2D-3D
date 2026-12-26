@@ -333,3 +333,11 @@ class Renderer:
             renderer.close(context_current=context_current)
             del self._vector_batch_renderer
             del self._vector_driver
+
+    def draw_ui(self, document, ui_renderer):
+        """Build and draw a retained vector UI as a full-frame overlay."""
+        width, height = self.frame_size
+        document.layout(width, height)
+        batch = ui_renderer.build(document)
+        self.view((0, 0, width, height), (width, height))
+        return self.draw_vector_batch(ui_renderer.assets.values(), batch)
