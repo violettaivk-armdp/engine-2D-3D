@@ -3,6 +3,7 @@ from fuse.platform import Input
 from fuse.runtime import Game
 from fuse.vector_core.assets import VectorAsset, VectorFill
 from fuse.vector_core.asset_store import VectorAssetStore
+from fuse.vector_core.batch_renderer import VectorBatchRenderer
 from fuse.vector_core.path import ClosePath, LineTo, MoveTo, VectorPath
 from fuse.vector_core.primitives import Vector2
 from fuse.vector_core.scene import VectorSceneBridge
@@ -138,3 +139,48 @@ def test_game_draw_routes_the_live_world_through_vector_core():
     batch = vector_events[0][2]
     assert len(batch.ordered) == 2
     assert batch.ordered[1].asset_id.startswith("world.rect.")
+
+
+
+def test_editor_camera_is_applied_once_to_vector_background_and_objects():
+    project = validate(_project())
+    bridge = VectorSceneBridge()
+    renderer = RecordingRenderer()
+    box = Instance("box", project["types"]["box"], 120, 90)
+
+    bridge.draw(
+        renderer, project, (box,), camera=(20, 10), size=(960, 540),
+        background_origin=(20, 10), legacy_camera=(0, 0), legacy_view_origin=(20, 10),
+    )
+
+    batch = renderer.events[0][2].ordered
+    assert batch[0].transform.tx == -20
+    assert batch[0].transform.ty == -10
+    assert batch[1].transform.tx == 100
+    assert batch[1].transform.ty == 80
+
+
+def test_frame_retention_releases_gpu_resources_for_removed_assets():
+    project = validate(_project())
+    bridge = VectorSceneBridge()
+    first = bridge.asset_for(Instance("box", project["types"]["box"], 0, 0))
+    second = bridge.asset_for(Instance("ball", project["types"]["ball"], 0, 0))
+
+    class Driver:
+        def __init__(self):
+            self.destroyed = []
+
+        def create_vector_asset(self, asset, packed_segments):
+            return asset.asset_id
+
+        def destroy_vector_asset(self, resource):
+            self.destroyed.append(resource)
+
+    driver = Driver()
+    renderer = VectorBatchRenderer(driver)
+    renderer.register_asset(first)
+    renderer.register_asset(second)
+    renderer.retain_assets({first.asset_id})
+
+    assert set(renderer._assets) == {first.asset_id}
+    assert driver.destroyed == [second.asset_id]
