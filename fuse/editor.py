@@ -220,7 +220,7 @@ class Editor(Screen):
 
     def on_press(self, key, pos, button):
         parts = (key or "").split(".")
-        if button == 1 and len(parts) == 5 and parts[0] == "rule" and parts[2] in ("if", "do", "else") and parts[4] == "op" and parts[3].isdigit():
+        if button == 1 and len(parts) == 5 and parts[0] == "rule" and parts[2] in ("if", "do", "else") and parts[4] in ("op", "not") and parts[3].isdigit():
             self.block_drag = (parts[1], parts[2], int(parts[3]))
             self.block_drop = None
             return True
@@ -244,7 +244,7 @@ class Editor(Screen):
             rid, section, source = self.block_drag
             for key, (rect, _) in self.areas.items():
                 parts = key.split(".")
-                if len(parts) == 5 and parts[0] == "rule" and parts[1] == rid and parts[2] == section and parts[4] == "op" and parts[3].isdigit() and inside(rect, pos):
+                if len(parts) == 5 and parts[0] == "rule" and parts[1] == rid and parts[2] == section and parts[4] in ("op", "not") and parts[3].isdigit() and inside(rect, pos):
                     self.block_drop = int(parts[3])
                     break
             return
