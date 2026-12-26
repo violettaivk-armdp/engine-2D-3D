@@ -5,7 +5,7 @@
 """
 from .expr import ExprError, compile_expr, type_of
 from .gfx_names import EFFECT_NAMES
-from .registry import ACTIONS, CONDITIONS, FUNCTIONS, TRIGGERS
+from .registry import ACTIONS, BACKGROUND_FUNCTIONS, CONDITIONS, FUNCTIONS, TRIGGERS
 
 
 class RuleError(Exception):
