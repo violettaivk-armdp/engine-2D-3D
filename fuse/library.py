@@ -129,7 +129,7 @@ def respawn_at(rt, sel, obj, point_type):
         inst.alive = True
         inst.behavior_state.clear()
         if "bullet" in inst.behaviors:
-            inst.behavior_state["bullet"] = {"initialized": True}
+            inst.behavior_state["bullet"] = {"initialized": False, "angle": point.angle}
 
 
 @action("attach_to", "прикрепить к объекту", "global",
@@ -143,6 +143,8 @@ def attach_to(rt, sel, child_type, parent_type, offset_x, offset_y, inherit_rota
     ox, oy = bounded(offset_x), bounded(offset_y)
     state_angle = 0.0
     for child in sel.get(child_type, rt.objects.get(child_type, ())):
+        if not child.alive:
+            continue
         state_angle = child.angle - parent.angle if inherit_rotation else child.angle
         child.behavior_state["attached"] = {
             "parent": parent, "x": ox, "y": oy,
