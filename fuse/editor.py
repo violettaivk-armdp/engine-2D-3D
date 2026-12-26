@@ -51,7 +51,9 @@ class Editor(Screen):
         self.camera = [0.0, 0.0]
         self.pan_drag = None
         self.drag = None
-        self.block_drag = self.block_drop = None
+        self.block_drag = self.block_drop = self.block_drop_target = None
+        self.active_rule = None
+        self.palette_scroll = 0
         self.input_state = None  # (id, текст, функция применения)
         self.picker = None
         self.picker_target = None
@@ -223,16 +225,22 @@ class Editor(Screen):
 
     def on_press(self, key, pos, button):
         parts = (key or "").split(".")
+        if button == 1 and len(parts) == 3 and parts[0] == "palette" and parts[1] in ("if", "do"):
+            rid = self.active_rule_id()
+            if rid:
+                self.block_drag = ("palette", rid, parts[1], parts[2])
+                self.block_drop = self.block_drop_target = None
+                return True
         if button == 1 and self.picker and self.picker_target and len(parts) == 2 and parts[0] == "pick":
             rid, section = self.picker_target
             self.block_drag = ("palette", rid, section, parts[1])
-            self.block_drop = None
+            self.block_drop = self.block_drop_target = None
             self.picker = None
             self.picker_target = None
             return True
         if button == 1 and len(parts) == 5 and parts[0] == "rule" and parts[2] in ("if", "do", "else") and parts[4] in ("op", "not") and parts[3].isdigit():
             self.block_drag = ("block", parts[1], parts[2], int(parts[3]))
-            self.block_drop = None
+            self.block_drop = self.block_drop_target = None
             return True
         if key != "tool.menu":
             self.leave_armed = False
@@ -251,18 +259,25 @@ class Editor(Screen):
 
     def on_drag(self, pos):
         if self.block_drag:
-            kind, rid, section, source = self.block_drag
-            self.block_drop = None
+            kind, source_rid, section, source = self.block_drag
+            self.block_drop = self.block_drop_target = None
             for key, (rect, _) in self.areas.items():
                 parts = key.split(".")
-                if parts[0] != "rule" or parts[1] != rid or not inside(rect, pos):
+                if parts[0] != "rule" or not inside(rect, pos):
                     continue
+                rid = parts[1]
                 if len(parts) == 4 and parts[2] == "add_" + section:
-                    self.block_drop = len(self.model.find_rule(rid)[0].get(section, []))
-                    break
-                if parts[2] == section and len(parts) == 5 and parts[4] in ("op", "not") and parts[3].isdigit():
-                    self.block_drop = int(parts[3])
-                    break
+                    index = len(self.model.find_rule(rid)[0].get(section, []))
+                elif (len(parts) == 5 and parts[2] == section and
+                      parts[4] in ("op", "not") and parts[3].isdigit()):
+                    index = int(parts[3])
+                else:
+                    continue
+                if kind == "block" and (rid != source_rid or section != self.block_drag[2]):
+                    continue
+                self.block_drop = index
+                self.block_drop_target = (rid, section, index, key)
+                break
             return
         if self.pan_drag and self.pointer["moved"]:
             start, origin = self.pan_drag
@@ -285,13 +300,14 @@ class Editor(Screen):
             self.drag[3] = False
 
     def on_release(self):
-        if self.block_drag and self.block_drop is not None and self.pointer is None:
-            kind, rid, section, source = self.block_drag
+        if self.block_drag and self.block_drop_target and self.pointer is None:
+            kind, source_rid, source_section, source = self.block_drag
+            rid, section, index, _ = self.block_drop_target
             if kind == "palette":
-                self.model.insert_item(rid, section, source, self.block_drop)
+                self.model.insert_item(rid, section, source, index)
             else:
-                self.model.move_item_to(rid, section, source, self.block_drop)
-        self.block_drag = self.block_drop = None
+                self.model.move_item_to(source_rid, source_section, source, index)
+        self.block_drag = self.block_drop = self.block_drop_target = None
         self.drag = None
         self.pan_drag = None
 
@@ -299,8 +315,7 @@ class Editor(Screen):
         super().cancel()
         self.drag = None
         self.pan_drag = None
-        self.block_drag = self.block_drop = None
-        self.block_drag = self.block_drop = None
+        self.block_drag = self.block_drop = self.block_drop_target = None
 
     def wheel(self, delta):
         if not self.game and self.last_pos and inside(self.scene_rect(), self.last_pos):
@@ -433,6 +448,18 @@ class Editor(Screen):
         self.picker_target = target
         self.picker_scroll = 0
 
+    def active_rule_id(self):
+        if self.active_rule and self.model.find_rule(self.active_rule):
+            return self.active_rule
+
+        def first(rules):
+            for rule in rules:
+                return rule["id"]
+            return None
+
+        self.active_rule = first(self.model.data["rules"])
+        return self.active_rule
+
     def rule_menu(self, rid):
         """Действия над правилом целиком — по нажатию на его номер, как контекстное меню."""
         m = self.model
@@ -502,7 +529,10 @@ class Editor(Screen):
         self.r.box(x, y, 6, self.bh, (90, 230, 130) if live else ACCENT if active_rule else DIM)
         delete_width = self.button_width("×")
         flow = Flow(x + 12, y, right - delete_width - 4, self.row)
-        self.put(flow, f"rule.{rid}.title", rid, lambda: self.rule_menu(rid), CARD, self.panel)
+        self.put(flow, f"rule.{rid}.title", rid,
+                 lambda: setattr(self, "active_rule", rid),
+                 ACCENT if self.active_rule_id() == rid else CARD, self.panel)
+        self.put(flow, f"rule.{rid}.menu", "⋯", lambda: self.rule_menu(rid), CHIP, self.panel)
         key = f"rule.{rid}.group"
         if rule.get("group") or (self.input_state and self.input_state[0] == key):
             editing = self.input_state and self.input_state[0] == key
@@ -558,6 +588,40 @@ class Editor(Screen):
         for sub in rule.get("sub", []):
             y = self.draw_rule(sub, depth + 1, y)
         return y + 8
+
+    def draw_palette(self, rect):
+        rid = self.active_rule_id()
+        self.r.clip(self.to_pixels(rect))
+        header_h = self.row + 12
+        self.r.box(rect[0], rect[1], rect[2], header_h, (27, 34, 49))
+        heading = "ПАЛИТРА" + (f" · {rid}" if rid else "")
+        self.r.text(self.fit(heading, rect[2] - 16, self.font), rect[0] + 8, rect[1] + 3,
+                    self.font, (190, 205, 232))
+        body = (rect[0], rect[1] + header_h, rect[2], rect[3] - header_h)
+        y = body[1] + 4 - self.palette_scroll
+        start = y
+        if not rid:
+            self.text_at("Сначала создайте правило", rect[0] + 8, y)
+            y += self.row
+        else:
+            for section, title, table, color in (
+                    ("if", "УСЛОВИЯ", CONDITIONS, (62, 66, 92)),
+                    ("do", "ДЕЙСТВИЯ", ACTIONS, (48, 76, 112))):
+                self.r.box(rect[0] + 5, y, rect[2] - 10, self.bh, (42, 47, 64))
+                self.text_at(title, rect[0] + 10, y, (190, 198, 218))
+                y += self.row
+                for op, spec in table.items():
+                    label = self.fit(spec.label, rect[2] - 24, self.font)
+                    key = f"palette.{section}.{op}"
+
+                    def insert(operation=op, target=rid, target_section=section):
+                        self.model.insert_item(target, target_section, operation)
+
+                    self.button(key, label, rect[0] + 8, y, insert, color, rect)
+                    y += self.row
+        content = y - start + 8
+        self.region(body, "palette_scroll", content)
+        self.r.clip()
 
     def draw_panel(self):
         self.r.clip(self.to_pixels(self.panel))
@@ -749,6 +813,10 @@ class Editor(Screen):
             self.side = (0, top + scene_h + 5, left, H - top - scene_h - 5)
             self.panel = (left + 4, top, W - left - 4, H - top)
             self.draw_panel()
+            palette_width = min(250, max(190, left * 0.36))
+            palette_rect = (0, top + scene_h + 5, palette_width, H - top - scene_h - 5)
+            self.draw_palette(palette_rect)
+            self.side = (palette_width + 4, palette_rect[1], left - palette_width - 4, palette_rect[3])
             self.draw_inspector()
         else:
             pw, ph = self.view_size()
@@ -762,13 +830,15 @@ class Editor(Screen):
                 self.scene_area = (0, top, W, scene_h)
                 px, py, width = 0, top + scene_h + 4, W
             x = px + 6
-            for tab, label in (("rules", "Правила"), ("object", "Объекты")):
+            for tab, label in (("rules", "Правила"), ("object", "Объекты"), ("blocks", "Блоки")):
                 x += self.button("tab." + tab, label, x, py + 4, lambda t=tab: setattr(self, "tab", t),
                                  ACCENT if self.tab == tab else CHIP)
             rest = (px, py + self.row + 4, width, H - py - self.row - 4)
             if self.tab == "rules":
                 self.panel = rest
                 self.draw_panel()
+            elif self.tab == "blocks":
+                self.draw_palette(rest)
             else:
                 self.side = rest
                 self.draw_inspector()
@@ -806,6 +876,26 @@ class Editor(Screen):
             self.r.text(f"{self.zoom:.2f}×", x + 8, y + 8, self.font, (255, 225, 130))
         if self.selected is not None and self.touch and not self.game:
             self.button("scene.delete", "Удалить", x + 6, y + h - self.bh - 6, self.delete_selected, BAD)
+        if self.block_drop_target:
+            _, _, _, key = self.block_drop_target
+            target = self.areas.get(key)
+            if target:
+                rx, ry, rw, rh = target[0]
+                marker_y = ry + rh - 2 if ".add_" in key else ry - 2
+                self.r.box(rx, marker_y, rw, 4, (255, 220, 82))
+        if self.block_drag and self.last_pos:
+            kind, rid, section, source = self.block_drag
+            table = CONDITIONS if section == "if" else ACTIONS
+            spec = table.get(source)
+            label = spec.label if spec else source
+            px, py = self.last_pos[0] + 14, self.last_pos[1] + 14
+            width = min(max(self.r.text_width(label, self.font) + 24, 100), max(self.W - 12, 100))
+            px = min(px, self.W - width - 6)
+            py = min(py, self.H - self.bh - 6)
+            self.r.box(px, py, width, self.bh + 6, (55, 105, 165, 225))
+            self.r.box(px, py, 4, self.bh + 6, (255, 220, 82))
+            self.r.text(self.fit(label, width - 18, self.font), px + 10,
+                        py + (self.bh + 6 - self.font * 0.68) / 2, self.font, (255, 255, 255))
         if self.message:
             text = self.fit(self.message, w - 12, self.font)
             self.r.box(x, y, self.r.text_width(text, self.font) + 12, 24, (0, 0, 0, 190))
