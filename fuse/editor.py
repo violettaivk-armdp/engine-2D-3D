@@ -390,6 +390,16 @@ class Editor(Screen):
         if target is not None:
             self.selected = target
 
+    def cycle_instance_scene(self):
+        if self.selected is None:
+            return
+        scenes = self.model.scenes()
+        current = self.model.data["instances"][self.selected].get("scene", "main")
+        target = scenes[(scenes.index(current) + 1) % len(scenes)]
+        self.model.set_instance_scene(self.selected, target)
+        self.scene = target
+        self.reset_view()
+
     def delete_type(self, name):
         before = self.model.data["instances"]
         selected_type = before[self.selected]["type"] if self.selected is not None and self.selected < len(before) else None
@@ -838,6 +848,9 @@ class Editor(Screen):
                      lambda: self.move_selected_layer(-1), CHIP, side)
             self.put(flow, "insp.instance.front", "На передний план",
                      lambda: self.move_selected_layer(1), CHIP, side)
+            self.put(flow, "insp.instance.scene",
+                     "Сцена: " + instance.get("scene", "main"),
+                     self.cycle_instance_scene, CHIP, side)
             flow.newline()
             for key in ("x", "y", "w", "h"):
                 value = instance.get(key, spec[key])
