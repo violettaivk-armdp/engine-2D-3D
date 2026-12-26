@@ -54,6 +54,16 @@ class BuiltinBehaviors(unittest.TestCase):
         self.assertLess(shot.x, 140)
         self.assertGreater(abs(shot.angle), 90)
 
+    def test_bullet_uses_configured_initial_angle(self):
+        game = make_game(
+            {"Shot": thing(10, 10, {"bullet": {"speed": 120, "angle": 90}})},
+            [{"type": "Shot", "x": 100, "y": 100}],
+        )
+        step(game, 30)
+        shot = game.objects["Shot"][0]
+        self.assertAlmostEqual(shot.x, 100, delta=0.1)
+        self.assertGreater(shot.y, 150)
+
     def test_platform_lands_on_jumpthru_and_can_pass_up_through_it(self):
         game = make_game(
             {"Player": thing(20, 20, {"platform": {}}),
