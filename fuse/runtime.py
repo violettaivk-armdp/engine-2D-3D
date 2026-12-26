@@ -336,6 +336,20 @@ class Game:
             self.runtime_errors[rule.id] = f"{type(err).__name__}: {err}"
         self._prune_objects()
 
+    def _update_attachments(self, solids=None):
+        for items in list(self.objects.values()):
+            for inst in items:
+                if not inst.alive or "attached" not in inst.behaviors:
+                    continue
+                try:
+                    run_behavior(self, "attached", inst, inst.behaviors["attached"], solids)
+                except Exception as err:
+                    self.runtime_errors[f"behavior:{inst.type}:attached"] = f"{type(err).__name__}: {err}"
+                if solids is not None and inst.alive and "solid" in inst.behaviors:
+                    solids.update(inst)
+                if solids is not None and inst.alive and "jumpthru" in inst.behaviors:
+                    self.jumpthrus.update(inst)
+
     def step(self):
         self.frame += 1
         self.time += DT
@@ -360,17 +374,7 @@ class Game:
                 if inst.alive and "jumpthru" in inst.behaviors:
                     self.jumpthrus.update(inst)
         # Attachments resolve after movement so sockets follow the parent's final transform this tick.
-        for items in list(self.objects.values()):
-            for inst in items:
-                if inst.alive and "attached" in inst.behaviors:
-                    try:
-                        run_behavior(self, "attached", inst, inst.behaviors["attached"], solids)
-                    except Exception as err:
-                        self.runtime_errors[f"behavior:{inst.type}:attached"] = f"{type(err).__name__}: {err}"
-                    if inst.alive and "solid" in inst.behaviors:
-                        solids.update(inst)
-                    if inst.alive and "jumpthru" in inst.behaviors:
-                        self.jumpthrus.update(inst)
+        self._update_attachments(solids)
         self.follow()
         taps, self.taps = self.taps, []
         for x, y in taps:
@@ -409,6 +413,7 @@ class Game:
                     if rule.trigger == "signal" and rule.arg == name and self.active(rule):
                         self._run(rule, sel)
         self.signals.clear()
+        self._update_attachments()
         self.input.end_step()
         self._prune_objects()
         if self.restart_requested:
