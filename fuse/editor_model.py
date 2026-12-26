@@ -300,9 +300,11 @@ class EditorModel:
         self._changed()
 
     def move_item(self, rule_id, section, index, step):
+        self.move_item_to(rule_id, section, index, index + step)
+
+    def move_item_to(self, rule_id, section, index, target):
         items = self.find_rule(rule_id)[0].get(section, [])
-        target = index + step
-        if 0 <= index < len(items) and 0 <= target < len(items):
+        if 0 <= index < len(items) and 0 <= target < len(items) and index != target:
             self._snapshot()
             items.insert(target, items.pop(index))
             self._changed()
