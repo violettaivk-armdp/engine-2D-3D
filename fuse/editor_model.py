@@ -37,7 +37,7 @@ class EditorModel:
 
     def add_type(self, name):
         check_name(name)
-        if name in self.data["types"] or name in self.data["variables"]:
+        if name in self.data["types"] or name in self.data["variables"] or name in self.data.get("functions", {}):
             raise ProjectError(f"имя «{name}» занято")
         self._snapshot()
         self.data["types"][name] = {"w": 32, "h": 32, "color": [90, 170, 255], "shape": "rect",
@@ -62,7 +62,8 @@ class EditorModel:
             raise ProjectError(f"нет объекта «{name}»")
         base = f"{name}_copy"
         target, suffix = base, 2
-        while target in self.data["types"] or target in self.data["variables"]:
+        while (target in self.data["types"] or target in self.data["variables"]
+               or target in self.data.get("functions", {})):
             target, suffix = f"{base}{suffix}", suffix + 1
         check_name(target)
         self._snapshot()
@@ -105,7 +106,8 @@ class EditorModel:
         name, _, raw = text.partition("=")
         name, raw = check_name(name.strip()), raw.strip()
         target = table()
-        if name in target or (target is self.data["variables"] and name in self.data["types"]):
+        if name in target or (target is self.data["variables"] and
+                             (name in self.data["types"] or name in self.data.get("functions", {}))):
             raise ProjectError(f"имя «{name}» уже занято")
         self._snapshot()
         target[name] = self._value(raw)
@@ -190,7 +192,7 @@ class EditorModel:
         """«имя» или «имя(урон, подпись:text)»: тип параметра по умолчанию — число."""
         name, _, rest = text.strip().partition("(")
         name = check_name(name.strip())
-        if name in self.data.get("functions", {}):
+        if name in self.data.get("functions", {}) or name in self.data["types"] or name in self.data["variables"]:
             raise ProjectError(f"функция «{name}» уже есть")
         params = []
         for part in rest.rstrip(") ").split(",") if rest.strip(") ") else []:
