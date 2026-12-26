@@ -247,11 +247,11 @@ class Editor(Screen):
         local_x = dx * math.cos(angle) + dy * math.sin(angle)
         local_y = -dx * math.sin(angle) + dy * math.cos(angle)
         scale = self.view_size()[0] / self.scene_rect()[2]
-        hit = 14 * scale
+        hit = 8 * scale
         for sx in (-1, 1):
             for sy in (-1, 1):
-                if (abs(local_x - sx * width / 2) <= hit and
-                        abs(local_y - sy * height / 2) <= hit):
+                if math.hypot(local_x - sx * width / 2,
+                               local_y - sy * height / 2) <= hit:
                     return {
                         "mode": "resize", "index": self.selected, "sx": sx, "sy": sy,
                         "anchor_x": -sx * width / 2,
