@@ -66,6 +66,7 @@ class Editor(Screen):
 
     def toggle_play(self):
         if self.game:
+            self.game.close()
             self.game = None
         else:
             # Играем с той сцены, которую редактируем: уровень проверяется без прохождения меню
