@@ -221,8 +221,21 @@ The OpenGL ES 3.0 / desktop 3.3 vector driver is available through
 from the existing quad/text renderer. `fuse.gfx.Renderer.draw_vector_batch(assets,
 batch, pan, zoom)` shares the active GL context and submits ordered vector instances.
 The batch renderer retains CPU asset recipes and supports explicit context-loss and
-context-restoration calls. Vector assets are not automatically substituted for
-existing world sprites; callers opt in by submitting a `VectorRenderBatch`.
+context-restoration calls. The normal player path now enters this renderer from
+`Game.draw`: `VectorSceneBridge` converts legacy rectangle and circle instances into
+shared immutable `VectorAsset` resources and ordered per-frame `VectorInstance`
+transforms. Camera offsets, fixed UI-world objects, rotation, color and alpha are
+preserved. The scene background is submitted in the same ordered batch. Raster image
+sprites and arbitrary legacy text remain compatibility draws, flushed between vector
+runs so painter order is unchanged.
+
+Projects may provide a versioned `vector_library` document (the same format accepted
+by `VectorAssetStore`) and set `types.<type>.vector_asset` to an asset ID. Validation
+resolves every reference before play; the instance stores that ID and the scene bridge
+submits the corresponding asset through the same GPU batch renderer. Asset content
+revisions receive distinct GPU identities so hot reload cannot silently reuse stale
+geometry. The normal `App.tick → Player.draw → Controls.draw → Game.draw` path now
+submits the vector scene without requiring callers to invoke `draw_vector_batch`.
 
 The native C++ extension is not required for CPU geometry. Optional native acceleration
 is not bundled, so the pure-Python distance implementation remains the portable path.
