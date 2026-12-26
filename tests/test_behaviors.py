@@ -170,7 +170,7 @@ class BuiltinBehaviors(unittest.TestCase):
             "Player": thing(20, 20, {"car": {}}),
         }
         data["instances"] = [
-            {"type": "Muzzle", "x": 100, "y": 100},
+            {"type": "Muzzle", "x": 100, "y": 100, "angle": 90},
             {"type": "Player", "x": 100, "y": 100, "angle": 90},
         ]
         data["rules"] = [{
