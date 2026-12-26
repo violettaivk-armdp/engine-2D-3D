@@ -325,8 +325,18 @@ class Game:
         self.jumpthrus = Grid([i for i in all_instances if "jumpthru" in i.behaviors])
         for items in list(self.objects.values()):
             for inst in items:
+                if not inst.alive:
+                    continue
                 for name, props in inst.behaviors.items():
-                    run_behavior(self, name, inst, props, solids)
+                    try:
+                        run_behavior(self, name, inst, props, solids)
+                    except Exception as err:
+                        key = f"behavior:{inst.type}:{name}"
+                        self.runtime_errors[key] = f"{type(err).__name__}: {err}"
+                if inst.alive and "solid" in inst.behaviors:
+                    solids.update(inst)
+                if inst.alive and "jumpthru" in inst.behaviors:
+                    self.jumpthrus.update(inst)
         self.follow()
         taps, self.taps = self.taps, []
         for x, y in taps:
