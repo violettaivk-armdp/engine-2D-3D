@@ -61,6 +61,13 @@ EFFECTS = {
 }
 
 
+def _text_value(value):
+    """Renderer accepts arbitrary UI values without leaking them into pygame.font."""
+    if value is None:
+        return ""
+    return value if isinstance(value, (str, bytes)) else str(value)
+
+
 def shader_header(profile):
     kind, major, minor = profile
     if kind == "es":
@@ -195,6 +202,7 @@ class Renderer:
         self.batch = array.array("f")
 
     def _text_entry(self, text, size):
+        text = _text_value(text)
         # Растр в настоящих пикселях: растянутый мелкий шрифт на телефоне не читается
         size = min(max(round(size * self.pixel), 1), 256)
         key = (text, size)
@@ -213,9 +221,11 @@ class Renderer:
         return entry
 
     def text_width(self, text, size=18):
+        text = _text_value(text)
         return self._text_entry(text, size)[1] / self.pixel if text else 0
 
     def text(self, text, x, y, size=18, color=(230, 232, 238)):
+        text = _text_value(text)
         if text:
             tex, w, h = self._text_entry(text, size)
             w, h = w / self.pixel, h / self.pixel
