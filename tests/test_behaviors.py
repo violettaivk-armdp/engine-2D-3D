@@ -6,6 +6,7 @@ from fuse.platform import Input
 from fuse.project import new_project, validate
 from fuse.runtime import Game
 from fuse.registry import ACTIONS, BEHAVIORS
+from fuse.editor_model import EditorModel
 from fuse.world import Grid, Instance
 
 
@@ -248,6 +249,14 @@ class BuiltinBehaviors(unittest.TestCase):
         actor = game.objects["Actor"][0]
         ACTIONS["set_scale"].fn(game, actor, 2, 0.5)
         self.assertEqual((actor.w, actor.h), (40, 15))
+
+    def test_editor_persists_instance_rotation(self):
+        data = new_project()
+        data["types"] = {"Actor": thing()}
+        data["instances"] = [{"type": "Actor", "x": 10, "y": 20}]
+        model = EditorModel(validate(data))
+        model.set_instance(0, "angle", 450)
+        self.assertEqual(model.data["instances"][0]["angle"], 90)
 
     def test_platform_double_jump_is_configurable(self):
         keys = Input()
