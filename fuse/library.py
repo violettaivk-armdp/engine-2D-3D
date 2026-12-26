@@ -128,20 +128,33 @@ def respawn_at(rt, sel, obj, point_type):
         inst.on_floor = False
         inst.alive = True
         inst.behavior_state.clear()
+        if "bullet" in inst.behaviors:
+            inst.behavior_state["bullet"] = {"initialized": True}
 
 
 @action("attach_to", "прикрепить к объекту", "global",
        "child:type", "parent:type", "offset_x:number", "offset_y:number", "inherit_rotation:bool")
 def attach_to(rt, sel, child_type, parent_type, offset_x, offset_y, inherit_rotation):
-    parent = rt.first(sel, parent_type)
-    if not parent.alive:
+    parents = rt.live(sel, parent_type)
+    if not parents:
         return
+    parent = parents[0]
+    inherit_rotation = bool(inherit_rotation)
+    ox, oy = bounded(offset_x), bounded(offset_y)
+    state_angle = child_angle = parent.angle
     for child in sel.get(child_type, rt.objects.get(child_type, ())):
+        state_angle = child.angle - parent.angle if inherit_rotation else child.angle
         child.behavior_state["attached"] = {
-            "parent": parent, "x": bounded(offset_x), "y": bounded(offset_y),
-            "inherit_rotation": bool(inherit_rotation),
-            "angle": child.angle - parent.angle if inherit_rotation else child.angle,
+            "parent": parent, "x": ox, "y": oy,
+            "inherit_rotation": inherit_rotation, "angle": state_angle,
         }
+        if inherit_rotation:
+            radians = math.radians(parent.angle)
+            child.x = parent.x + ox * math.cos(radians) - oy * math.sin(radians)
+            child.y = parent.y + ox * math.sin(radians) + oy * math.cos(radians)
+            child.angle = (parent.angle + state_angle) % 360.0
+        else:
+            child.x, child.y = parent.x + ox, parent.y + oy
 
 
 @action("set_transform", "задать трансформацию", "instance",
