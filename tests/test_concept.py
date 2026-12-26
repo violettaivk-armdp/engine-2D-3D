@@ -163,5 +163,38 @@ class Concept(unittest.TestCase):
         self.assertEqual((game.scene, game.camera), ("main", (0.0, 0.0)))
 
 
+    def test_h17_parallel_tasks_wait_independently_and_join(self):
+        data = small([
+            rule("r1", op("start"), do=[
+                op("start_task", "worker", "task_a"),
+                op("start_task", "worker", "task_b"),
+                op("wait_task", "task_a"),
+                op("add_global", "n", "10")]),
+            rule("r2", op("function", "worker"),
+                 do=[op("wait", "0.1"), op("add_global", "n", "1")])],
+            functions={"worker": {"params": []}})
+        data["variables"].update(task_a=0.0, task_b=0.0)
+        game = Game(data, Input())
+        steps(game, 6)
+        self.assertEqual(game.vars["n"], 0)
+        steps(game, 2)
+        self.assertEqual(game.vars["n"], 12)
+        self.assertEqual(game.runtime_errors, {})
+
+    def test_h17_cancel_stops_only_selected_task(self):
+        data = small([
+            rule("r1", op("start"), do=[
+                op("start_task", "worker", "task_a"),
+                op("cancel_task", "task_a")]),
+            rule("r2", op("function", "worker"),
+                 do=[op("wait", "1"), op("add_global", "n", "1")])],
+            functions={"worker": {"params": []}})
+        data["variables"]["task_a"] = 0.0
+        game = Game(data, Input())
+        steps(game, 90)
+        self.assertEqual(game.vars["n"], 0)
+        self.assertEqual(game.runtime_errors, {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
