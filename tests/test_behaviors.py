@@ -223,10 +223,14 @@ class BuiltinBehaviors(unittest.TestCase):
         ACTIONS["respawn_at"].fn(game, {}, "Player", "Checkpoint")
         self.assertAlmostEqual(muzzle.x, 240, delta=0.1)
         self.assertAlmostEqual(muzzle.y, 160, delta=0.1)
+        ACTIONS["set_transform"].fn(game, player, 300, 200, 40, 40, 90)
+        self.assertAlmostEqual(muzzle.x, 300, delta=0.1)
+        self.assertAlmostEqual(muzzle.y, 240, delta=0.1)
+        self.assertAlmostEqual(muzzle.angle, 90, delta=0.1)
+        self.assertEqual((muzzle.w, muzzle.h), (8, 8))
         game.step()
-        self.assertAlmostEqual(muzzle.x, 240, delta=0.1)
-        self.assertAlmostEqual(muzzle.y, 160, delta=0.1)
-        self.assertAlmostEqual(muzzle.angle, 270, delta=0.1)
+        self.assertAlmostEqual(muzzle.x, 300, delta=0.1)
+        self.assertAlmostEqual(muzzle.y, 240, delta=0.1)
 
     def test_spawn_at_uses_attached_point_transform(self):
         data = new_project()
