@@ -108,6 +108,8 @@ def spawn_at(rt, sel, obj, point_type):
         return
     inst = rt.spawn(obj, point.x, point.y)
     if inst:
+        inst.w = inst.initial_size[0] * point.w / point.initial_size[0]
+        inst.h = inst.initial_size[1] * point.h / point.initial_size[1]
         inst.angle = point.angle
         if "bullet" in inst.behaviors:
             inst.behavior_state["bullet"] = {"initialized": False, "angle": point.angle}
@@ -123,7 +125,8 @@ def respawn_at(rt, sel, obj, point_type):
     dead = rt.dead_objects.setdefault(obj, [])
     for inst in targets:
         inst.x, inst.y = point.x, point.y
-        inst.w, inst.h = inst.initial_size
+        inst.w = inst.initial_size[0] * point.w / point.initial_size[0]
+        inst.h = inst.initial_size[1] * point.h / point.initial_size[1]
         inst.angle = point.angle
         inst.vx = inst.vy = 0.0
         inst.on_floor = False
