@@ -27,7 +27,7 @@ HINTS = {"tool.type": "имя объекта", "tool.var": "имя=значен�
 PROP_LABELS = {"speed": "скорость", "jump": "прыжок", "gravity": "гравитация", "bounce": "отскок",
                "acceleration": "ускорение", "deceleration": "торможение", "max_fall": "предел падения",
                "double_jump": "доп. прыжки", "directions": "направления", "amplitude": "амплитуда",
-               "period": "период", "axis": "ось (0 X / 1 Y)", "angle": "начальный угол"}
+               "period": "период", "axis": "ось (0 X / 1 Y)", "angle": "начальный угол", "max_speed": "макс. скорость", "turn_speed": "скорость поворота"}
 
 
 def tidy(value):
