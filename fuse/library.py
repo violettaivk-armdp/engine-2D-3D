@@ -123,9 +123,16 @@ def restart(rt, sel):
     rt.restart_requested = True
 
 
-# wait и call разворачивает компилятор: им нужен доступ к дереву правил
+# Компилятор разворачивает операции, которым нужен контекст дерева правил.
 action("wait", "подождать (сек)", "global", "seconds:number")(None)
 action("call", "вызвать функцию", "global", "name:func")(None)
+action("start_task", "запустить параллельную задачу", "global", "name:func", "task:var")(None)
+action("wait_task", "дождаться задачи", "global", "task:var")(None)
+
+
+@action("cancel_task", "отменить задачу", "global", "task:var")
+def cancel_task(rt, sel, task):
+    rt.cancel_task(rt.vars.get(task, 0))
 
 
 @action("go_scene", "перейти на сцену", "global", "name:scene")
