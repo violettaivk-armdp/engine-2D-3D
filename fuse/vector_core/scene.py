@@ -7,6 +7,7 @@ flushed between vector runs so painter order is never changed.
 from __future__ import annotations
 
 from hashlib import sha256
+import os
 from typing import Iterable
 
 from .assets import VectorAsset, VectorFill
