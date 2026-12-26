@@ -33,6 +33,8 @@ from .sdf import (
 )
 from .geometry_contract import GeometrySpace, GeometryTolerance, WORLD_SPACE, SCREEN_SPACE, assert_world_space
 from .batch_renderer import VectorGPUDriver, VectorBatchRenderer, VectorBatchStats
+from .gpu_sdf import GPUSegment, GPU_CURVE_SDF_COMPUTE_GLSL, pack_path_segments, rasterize_gpu
+from .msdf_atlas import AtlasRegion, MSDFAtlas, MSDFAtlasBuilder
 
 def __getattr__(name):
     if name in {"MAX_VECTOR_SEGMENTS", "OpenGLVectorAsset", "PyOpenGLVectorDriver"}:
@@ -50,4 +52,6 @@ from .rendering import (
     OPENGL_ANALYTIC_AA_ROUTE, OPENGL_VECTOR_DRIVER_CAPABILITIES,
 )
 
-__all__ = [name for name in globals() if not name.startswith("_")]
+__all__ = [name for name in globals() if not name.startswith("_")] + [
+    "MAX_VECTOR_SEGMENTS", "OpenGLVectorAsset", "PyOpenGLVectorDriver",
+]
