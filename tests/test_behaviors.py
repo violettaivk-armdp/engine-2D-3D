@@ -221,6 +221,8 @@ class BuiltinBehaviors(unittest.TestCase):
         game.step()
         self.assertIn("attached", muzzle.behavior_state)
         ACTIONS["respawn_at"].fn(game, {}, "Player", "Checkpoint")
+        self.assertAlmostEqual(muzzle.x, 240, delta=0.1)
+        self.assertAlmostEqual(muzzle.y, 160, delta=0.1)
         game.step()
         self.assertAlmostEqual(muzzle.x, 240, delta=0.1)
         self.assertAlmostEqual(muzzle.y, 160, delta=0.1)
