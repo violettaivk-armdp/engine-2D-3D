@@ -14,6 +14,7 @@ from .world import Grid, Instance
 DT = 1 / 60
 MAX_INSTANCES = 20000  # правило «создавать каждый тик» не должно повесить редактор
 MAX_WAITING = 2000
+MAX_TASKS = 2000
 MAX_CALL_DEPTH = 16
 
 
@@ -50,6 +51,7 @@ class Game:
         self.fired, self.hit, self.timers, self.seen = {}, {}, {}, {}
         self.signals, self.effect = [], ("none", 0.0)
         self.waiting, self.taps, self.off, self.depth = [], [], set(), 0
+        self.tasks, self.next_task_id = {}, 1
         self.camera = (0.0, 0.0)
         self.follow()
 
@@ -87,9 +89,60 @@ class Game:
         try:
             for rule in self.rules:
                 if rule.trigger == "function" and rule.arg == name and self.active(rule):
-                    self._run(rule, sel, args)
+                    yield from rule.fn(self, sel, args)
         finally:
             self.depth -= 1
+
+    def _new_task(self, rule_id, coroutine):
+        if len(self.tasks) >= MAX_TASKS:
+            raise RuntimeError("достигнут лимит параллельных задач")
+        task_id = self.next_task_id
+        self.next_task_id += 1
+        self.tasks[task_id] = {"id": task_id, "rule": rule_id, "coroutine": coroutine,
+                               "wake": self.frame, "status": "running"}
+        self._resume_task(task_id)
+        return task_id
+
+    def _resume_task(self, task_id):
+        task = self.tasks.get(task_id)
+        if not task or task["status"] != "running":
+            return
+        try:
+            delay = next(task["coroutine"])
+            frames = max(1, round(max(float(delay), 0.0) / DT))
+            task["wake"] = self.frame + frames
+        except StopIteration:
+            task["status"] = "completed"
+        except Exception as err:
+            task["status"] = "failed"
+            self.runtime_errors[task["rule"]] = f"{type(err).__name__}: {err}"
+
+    def start_task(self, name, sel, args):
+        rules = [r for r in self.rules if r.trigger == "function" and r.arg == name and self.active(r)]
+        if not rules:
+            return 0
+        def run():
+            for rule in rules:
+                yield from rule.fn(self, dict(sel), args)
+        return self._new_task(rules[0].id, run())
+
+    def wait_task(self, task_id):
+        while task_id in self.tasks and self.tasks[task_id]["status"] == "running":
+            yield 0.0
+
+    def cancel_task(self, task_id):
+        task = self.tasks.get(task_id)
+        if task and task["status"] == "running":
+            task["status"] = "cancelled"
+            task["coroutine"].close()
+
+    def _advance_tasks(self):
+        for task_id, task in tuple(self.tasks.items()):
+            if task["status"] == "running" and task["wake"] <= self.frame:
+                self._resume_task(task_id)
+        if len(self.tasks) > MAX_TASKS // 2:
+            self.tasks = {key: task for key, task in self.tasks.items()
+                          if task["status"] == "running"}
 
     def save(self):
         self.saved_vars = dict(self.vars)
@@ -192,7 +245,10 @@ class Game:
             self.runtime_errors[rule_id] = f"{type(err).__name__}: {err}"
 
     def _run(self, rule, incoming, args=None):
-        self._guard(rule.id, rule.fn, self, incoming, args)
+        try:
+            self._new_task(rule.id, rule.fn(self, incoming, args))
+        except Exception as err:
+            self.runtime_errors[rule.id] = f"{type(err).__name__}: {err}"
         for name, items in self.objects.items():
             if any(not i.alive for i in items):
                 self.objects[name] = [i for i in items if i.alive]
@@ -200,6 +256,7 @@ class Game:
     def step(self):
         self.frame += 1
         self.time += DT
+        self._advance_tasks()
         solids = Grid([i for items in self.objects.values() for i in items if "solid" in i.behaviors])
         for items in list(self.objects.values()):
             for inst in items:
