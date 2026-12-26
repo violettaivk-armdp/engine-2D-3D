@@ -120,8 +120,7 @@ def respawn_at(rt, sel, obj, point_type):
     targets = sel.get(obj, rt.objects.get(obj, ()))
     for inst in targets:
         inst.x, inst.y = point.x, point.y
-        inst.w = max(inst.w, 1.0)
-        inst.h = max(inst.h, 1.0)
+        inst.w, inst.h = inst.initial_size
         inst.angle = point.angle
         inst.vx = inst.vy = 0.0
         inst.on_floor = False
