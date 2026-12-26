@@ -1,4 +1,6 @@
 from fuse.project import new_project, validate
+from fuse.platform import Input
+from fuse.runtime import Game
 from fuse.vector_core.assets import VectorAsset, VectorFill
 from fuse.vector_core.asset_store import VectorAssetStore
 from fuse.vector_core.path import ClosePath, LineTo, MoveTo, VectorPath
@@ -10,6 +12,9 @@ from fuse.world import Instance
 class RecordingRenderer:
     def __init__(self):
         self.events = []
+
+    def view(self, *args):
+        self.events.append(("view", args))
 
     def draw_vector_batch(self, assets, batch, **kwargs):
         self.events.append(("vector", tuple(asset.asset_id for asset in assets), batch))
@@ -116,3 +121,20 @@ def test_missing_custom_asset_fails_before_gpu_submission():
         assert "vector_asset" in str(exc)
     else:
         raise AssertionError("unknown project vector asset was accepted")
+
+
+
+def test_game_draw_routes_the_live_world_through_vector_core():
+    project = validate(_project())
+    game = Game(project, Input())
+    game.spawn("box", 120, 80)
+    renderer = RecordingRenderer()
+
+    game.draw(renderer, (0, 0, 960, 540))
+
+    assert renderer.events[0][0] == "view"
+    vector_events = [event for event in renderer.events if event[0] == "vector"]
+    assert len(vector_events) == 1
+    batch = vector_events[0][2]
+    assert len(batch.ordered) == 2
+    assert batch.ordered[1].asset_id.startswith("world.rect.")
