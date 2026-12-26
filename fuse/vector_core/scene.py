@@ -131,7 +131,7 @@ class VectorSceneBridge:
         for instance in instances:
             if not instance.alive:
                 continue
-            if instance.image or instance.shape == "text":
+            if not instance.vector_asset_id and (instance.image or instance.shape == "text"):
                 flush_vectors()
                 renderer.flush()
                 x, y = (
