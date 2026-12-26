@@ -306,14 +306,14 @@ class E2E(unittest.TestCase):
     def test_h21_palette_drag_inserts_with_live_preview(self):
         d = self.d
         d.editor.scroll = 0
-        d.editor.palette_scroll = 0
+        d.editor.palette_scroll = 250
         d.frame()
         self.assertIn("palette.do.add_global", d.editor.areas)
         self.assertIn("rule.r1.add_do", d.editor.areas)
         before = len(d.editor.model.find_rule("r1")[0]["do"])
         preview = d.drag("palette.do.add_global", "rule.r1.add_do")
         self.assertEqual(preview[0], ("palette", "r1", "do", "add_global"))
-        self.assertEqual(preview[1"] if False else preview[1][:3], ("r1", "do", before))
+        self.assertEqual(preview[1][:3], ("r1", "do", before))
         items = d.editor.model.find_rule("r1")[0]["do"]
         self.assertEqual(len(items), before + 1)
         self.assertEqual(items[-1]["op"], "add_global")
