@@ -32,6 +32,7 @@ def validate(data):
     # Необязательные разделы: старые проекты открываются без изменений
     data.setdefault("scenes", {})
     data.setdefault("functions", {})
+    data.setdefault("vector_library", None)
     for name, spec in data["functions"].items():
         check_name(name)
         for param, kind in spec["params"]:
@@ -46,8 +47,25 @@ def validate(data):
             raise ProjectError(f"поле «{key}» отсутствует или неверного типа")
     for name in data["variables"]:
         check_name(name)
+    vector_store = None
+    if data["vector_library"] is not None:
+        if not isinstance(data["vector_library"], dict):
+            raise ProjectError("vector_library must be an object")
+        try:
+            from .vector_core.asset_store import VectorAssetStore
+            vector_store = VectorAssetStore.from_dict(data["vector_library"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProjectError(f"invalid vector_library: {exc}") from exc
     for name, spec in data["types"].items():
         check_name(name)
+        vector_asset = spec.get("vector_asset")
+        if vector_asset is not None:
+            if not isinstance(vector_asset, str) or not vector_asset or vector_store is None:
+                raise ProjectError(f"{name}: vector_asset requires a valid vector_library")
+            try:
+                vector_store.get(vector_asset)
+            except KeyError as exc:
+                raise ProjectError(f"{name}: unknown vector asset {vector_asset!r}") from exc
         for var in spec.get("vars", {}):
             check_name(var)
         # Дописываем пропуски: остальной код не должен проверять каждое поле
