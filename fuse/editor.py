@@ -266,7 +266,7 @@ class Editor(Screen):
                 if parts[0] != "rule" or not inside(rect, pos):
                     continue
                 rid = parts[1]
-                if len(parts) == 4 and parts[2] == "add_" + section:
+                if len(parts) == 3 and parts[2] == "add_" + section:
                     index = len(self.model.find_rule(rid)[0].get(section, []))
                 elif (len(parts) == 5 and parts[2] == section and
                       parts[4] in ("op", "not") and parts[3].isdigit()):
