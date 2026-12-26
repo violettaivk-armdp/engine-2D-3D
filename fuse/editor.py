@@ -281,6 +281,7 @@ class Editor(Screen):
         self.drag = None
         self.pan_drag = None
         self.block_drag = self.block_drop = None
+        self.block_drag = self.block_drop = None
 
     def wheel(self, delta):
         if not self.game and self.last_pos and inside(self.scene_rect(), self.last_pos):
