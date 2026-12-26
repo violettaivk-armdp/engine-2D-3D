@@ -5,11 +5,15 @@ import json
 import math
 import os
 import random
+from concurrent.futures import ThreadPoolExecutor
 
 from . import library  # noqa: F401 — регистрирует словарь правил
 from .behaviors import run_behavior
 from .compiler import compile_rules
-from .registry import BACKGROUND_FUNCTIONS\nfrom .world import Grid, Instance\n\n_BACKGROUND_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="fuse-background")
+from .registry import BACKGROUND_FUNCTIONS
+from .world import Grid, Instance
+
+_BACKGROUND_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="fuse-background")
 
 DT = 1 / 60
 MAX_INSTANCES = 20000  # правило «создавать каждый тик» не должно повесить редактор
@@ -124,7 +128,53 @@ class Game:
         while task_id in self.tasks and self.tasks[task_id]["status"] == "running":
             yield 0.0
 
-    def join_tasks(self, task_ids):\n        """Ожидает завершения всех переданных задач, не блокируя игровой тик."""\n        ids = tuple(dict.fromkeys(int(value) for value in task_ids if value))\n        while any(self.tasks.get(task_id, {}).get("status") == "running" for task_id in ids):\n            yield 0.0\n\n    def race_tasks(self, task_ids):\n        """Возвращает ID первой завершившейся задачи и отменяет проигравшие."""\n        ids = tuple(dict.fromkeys(int(value) for value in task_ids if value))\n        if not ids:\n            return 0\n        while True:\n            winner = next((task_id for task_id in ids\n                           if self.tasks.get(task_id, {}).get("status") not in (None, "running")), None)\n            if winner is not None:\n                for task_id in ids:\n                    if task_id != winner:\n                        self.cancel_task(task_id)\n                return winner\n            if not any(self.tasks.get(task_id, {}).get("status") == "running" for task_id in ids):\n                return 0\n            yield 0.0\n\n    def start_background(self, name, *args):\n        """Отправляет только зарегистрированную чистую функцию в ограниченный пул потоков."""\n        fn = BACKGROUND_FUNCTIONS.get(name)\n        if fn is None:\n            raise ValueError(f"неизвестная фоновая функция: {name}")\n        if len(self.background_jobs) >= 2000:\n            self.background_jobs = {key: job for key, job in self.background_jobs.items()\n                                    if not job.done()}\n        if len(self.background_jobs) >= 2000:\n            raise RuntimeError("достигнут лимит фоновых задач")\n        job_id = self.next_background_id\n        self.next_background_id += 1\n        self.background_jobs[job_id] = _BACKGROUND_POOL.submit(fn, *args)\n        return job_id\n\n    def wait_background(self, job_id):\n        future = self.background_jobs.get(int(job_id))\n        if future is None:\n            raise ValueError("фоновая задача не найдена")\n        while not future.done():\n            yield 0.0\n        return future.result()\n\n    def cancel_task(self, task_id):
+    def join_tasks(self, task_ids):
+        """Ожидает завершения всех переданных задач, не блокируя игровой тик."""
+        ids = tuple(dict.fromkeys(int(value) for value in task_ids if value))
+        while any(self.tasks.get(task_id, {}).get("status") == "running" for task_id in ids):
+            yield 0.0
+
+    def race_tasks(self, task_ids):
+        """Возвращает ID первой завершившейся задачи и отменяет проигравших."""
+        ids = tuple(dict.fromkeys(int(value) for value in task_ids if value))
+        if not ids:
+            return 0
+        while True:
+            winner = next((task_id for task_id in ids
+                           if self.tasks.get(task_id, {}).get("status") not in (None, "running")), None)
+            if winner is not None:
+                for task_id in ids:
+                    if task_id != winner:
+                        self.cancel_task(task_id)
+                return winner
+            if not any(self.tasks.get(task_id, {}).get("status") == "running" for task_id in ids):
+                return 0
+            yield 0.0
+
+    def start_background(self, name, *args):
+        """Отправляет только зарегистрированную чистую функцию в ограниченный пул потоков."""
+        fn = BACKGROUND_FUNCTIONS.get(name)
+        if fn is None:
+            raise ValueError(f"неизвестная фоновая функция: {name}")
+        if len(self.background_jobs) >= 2000:
+            self.background_jobs = {key: job for key, job in self.background_jobs.items()
+                                    if not job.done()}
+        if len(self.background_jobs) >= 2000:
+            raise RuntimeError("достигнут лимит фоновых задач")
+        job_id = self.next_background_id
+        self.next_background_id += 1
+        self.background_jobs[job_id] = _BACKGROUND_POOL.submit(fn, *args)
+        return job_id
+
+    def wait_background(self, job_id):
+        future = self.background_jobs.get(int(job_id))
+        if future is None:
+            raise ValueError("фоновая задача не найдена")
+        while not future.done():
+            yield 0.0
+        return future.result()
+
+    def cancel_task(self, task_id):
         task = self.tasks.get(task_id)
         if task and task["status"] == "running":
             task["status"] = "cancelled"
