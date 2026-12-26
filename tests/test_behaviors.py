@@ -67,6 +67,19 @@ class BuiltinBehaviors(unittest.TestCase):
         self.assertLess(shot.x, 140)
         self.assertGreater(abs(shot.angle), 90)
 
+    def test_bullet_stops_when_bounce_is_disabled(self):
+        game = make_game(
+            {"Shot": thing(10, 10, {"bullet": {"speed": 300, "bounce": 0}}),
+             "Wall": thing(20, 120, {"solid": {}})},
+            [{"type": "Shot", "x": 100, "y": 100},
+             {"type": "Wall", "x": 150, "y": 100}],
+        )
+        step(game, 20)
+        shot = game.objects["Shot"][0]
+        position = shot.x
+        step(game, 10)
+        self.assertEqual(shot.x, position)
+
     def test_bullet_uses_configured_initial_angle(self):
         game = make_game(
             {"Shot": thing(10, 10, {"bullet": {"speed": 120, "angle": 90}})},
