@@ -243,6 +243,7 @@ class Editor(Screen):
     def on_drag(self, pos):
         if self.block_drag:
             rid, section, source = self.block_drag
+            self.block_drop = None
             for key, (rect, _) in self.areas.items():
                 parts = key.split(".")
                 if len(parts) == 5 and parts[0] == "rule" and parts[1] == rid and parts[2] == section and parts[4] in ("op", "not") and parts[3].isdigit() and inside(rect, pos):
