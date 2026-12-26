@@ -97,6 +97,16 @@ class EditorWorkflows(unittest.TestCase):
         self.assertEqual(model.data["instances"][2], before_bonus)
         self.assertEqual(model.data["instances"][1]["type"], "Player")
 
+    def test_instances_can_be_moved_between_scenes(self):
+        model = EditorModel(project())
+        model.add_scene("arena")
+        model.set_instance_scene(0, "arena")
+        self.assertEqual(model.data["instances"][0]["scene"], "arena")
+        model.set_instance_scene(0, "main")
+        self.assertNotIn("scene", model.data["instances"][0])
+        model.undo()
+        self.assertEqual(model.data["instances"][0]["scene"], "arena")
+
     def test_scene_deletion_protects_bound_rules_and_removes_scene_objects(self):
         model = EditorModel(project())
         model.add_scene("level_two")
