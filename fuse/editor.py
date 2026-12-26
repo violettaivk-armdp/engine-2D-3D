@@ -4,6 +4,7 @@
 рассинхронизации виджетов и проекта не бывает.
 """
 import copy
+import math
 import os
 
 import pygame
@@ -232,6 +233,42 @@ class Editor(Screen):
             x, y = self.to_world(pos)
             self.game.tap(x, y)
 
+    def transform_handle(self, pos):
+        if self.selected is None or self.selected >= len(self.model.data["instances"]):
+            return None
+        item = self.model.data["instances"][self.selected]
+        if item.get("scene", "main") != self.scene:
+            return None
+        world = self.to_world(pos)
+        angle = math.radians(item.get("angle", 0.0))
+        dx, dy = world[0] - item["x"], world[1] - item["y"]
+        local_x = dx * math.cos(angle) + dy * math.sin(angle)
+        local_y = -dx * math.sin(angle) + dy * math.cos(angle)
+        scale = self.view_size()[0] / self.scene_rect()[2]
+        hit = 14 * scale
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                if (abs(local_x - sx * item.get("w", 32) / 2) <= hit and
+                        abs(local_y - sy * item.get("h", 32) / 2) <= hit):
+                    return {
+                        "mode": "resize", "index": self.selected, "sx": sx, "sy": sy,
+                        "anchor_x": -sx * item.get("w", 32) / 2,
+                        "anchor_y": -sy * item.get("h", 32) / 2,
+                        "center_x": item["x"], "center_y": item["y"],
+                        "angle": angle, "first": True,
+                    }
+        handle_local_y = -item.get("h", 32) / 2 - 24 * scale
+        handle_x = item["x"] - handle_local_y * math.sin(angle)
+        handle_y = item["y"] + handle_local_y * math.cos(angle)
+        if math.hypot(world[0] - handle_x, world[1] - handle_y) <= hit:
+            return {
+                "mode": "rotate", "index": self.selected,
+                "center_x": item["x"], "center_y": item["y"],
+                "start_pointer": math.atan2(world[1] - item["y"], world[0] - item["x"]),
+                "start_angle": item.get("angle", 0.0), "first": True,
+            }
+        return None
+
     def on_press(self, key, pos, button):
         parts = (key or "").split(".")
         if button == 1 and len(parts) == 3 and parts[0] == "palette" and parts[1] in ("if", "do"):
@@ -254,11 +291,18 @@ class Editor(Screen):
         if key != "tool.menu":
             self.leave_armed = False
         if button == 1 and self.on_scene(key, pos):
+            transform = self.transform_handle(pos)
+            if transform:
+                self.drag = transform
+                return True
             found = self.find(pos)
             if found is not None:
                 d = self.model.data["instances"][found]
                 world = self.to_world(pos)
-                self.drag = [found, world[0] - d["x"], world[1] - d["y"], True]
+                self.drag = {
+                    "mode": "move", "index": found,
+                    "dx": world[0] - d["x"], "dy": world[1] - d["y"], "first": True,
+                }
                 self.selected, self.selected_type = found, d["type"]
                 return True
             if not self.brush:
@@ -305,14 +349,36 @@ class Editor(Screen):
         if not self.drag or not self.pointer["moved"]:
             return
         x, y = self.to_world(pos)
-        index, dx, dy, first = self.drag
-        new = (round((x - dx) / 4) * 4, round((y - dy) / 4) * 4)
+        drag = self.drag
+        index, mode = drag["index"], drag["mode"]
         d = self.model.data["instances"][index]
         self.selected, self.selected_type = index, d["type"]
-        if new != (d["x"], d["y"]):
-            # Всё перетаскивание — один шаг отмены
-            self.model.move_instance(index, *new, record=first)
-            self.drag[3] = False
+        if mode == "move":
+            moved = (round((x - drag["dx"]) / 4) * 4, round((y - drag["dy"]) / 4) * 4)
+            if moved != (d["x"], d["y"]):
+                self.model.move_instance(index, *moved, record=drag["first"])
+                drag["first"] = False
+        elif mode == "resize":
+            angle = drag["angle"]
+            dx, dy = x - drag["center_x"], y - drag["center_y"]
+            local_x = dx * math.cos(angle) + dy * math.sin(angle)
+            local_y = -dx * math.sin(angle) + dy * math.cos(angle)
+            width = max(1.0, round(max(1.0, drag["sx"] * (local_x - drag["anchor_x"])) / 4) * 4)
+            height = max(1.0, round(max(1.0, drag["sy"] * (local_y - drag["anchor_y"])) / 4) * 4)
+            center_local_x = drag["anchor_x"] + drag["sx"] * width / 2
+            center_local_y = drag["anchor_y"] + drag["sy"] * height / 2
+            new_x = drag["center_x"] + center_local_x * math.cos(angle) - center_local_y * math.sin(angle)
+            new_y = drag["center_y"] + center_local_x * math.sin(angle) + center_local_y * math.cos(angle)
+            for key, value in (("x", new_x), ("y", new_y), ("w", width), ("h", height)):
+                if abs(float(d.get(key, value)) - value) > 1e-6:
+                    self.model.set_instance(index, key, value, record=drag["first"])
+                    drag["first"] = False
+        elif mode == "rotate":
+            current = math.atan2(y - drag["center_y"], x - drag["center_x"])
+            angle = (drag["start_angle"] + math.degrees(current - drag["start_pointer"])) % 360.0
+            if abs(float(d.get("angle", 0.0)) - angle) > 1e-6:
+                self.model.set_instance(index, "angle", angle, record=drag["first"])
+                drag["first"] = False
 
     def on_release(self):
         if self.block_drag and self.block_drop_target and self.pointer is None:
