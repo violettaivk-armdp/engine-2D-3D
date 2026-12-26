@@ -266,17 +266,23 @@ class Editor(Screen):
                 if parts[0] != "rule" or not inside(rect, pos):
                     continue
                 rid = parts[1]
-                if len(parts) == 3 and parts[2] == "add_" + section:
-                    index = len(self.model.find_rule(rid)[0].get(section, []))
-                elif (len(parts) == 5 and parts[2] == section and
+                if len(parts) == 3 and parts[2].startswith("add_"):
+                    target_section = parts[2][4:]
+                    if target_section != section and not (kind == "palette" and section == "do" and target_section == "else"):
+                        continue
+                    index = len(self.model.find_rule(rid)[0].get(target_section, []))
+                elif (len(parts) == 5 and parts[2] in ("if", "do", "else") and
                       parts[4] in ("op", "not") and parts[3].isdigit()):
+                    target_section = parts[2]
+                    if target_section != section and not (kind == "palette" and section == "do" and target_section == "else"):
+                        continue
                     index = int(parts[3])
                 else:
                     continue
-                if kind == "block" and (rid != source_rid or section != self.block_drag[2]):
+                if kind == "block" and (rid != source_rid or target_section != section):
                     continue
                 self.block_drop = index
-                self.block_drop_target = (rid, section, index, key)
+                self.block_drop_target = (rid, target_section, index, key)
                 break
             return
         if self.pan_drag and self.pointer["moved"]:
@@ -306,6 +312,8 @@ class Editor(Screen):
             if kind == "palette":
                 self.model.insert_item(rid, section, source, index)
             else:
+                if ".add_" not in self.block_drop_target[3] and source < index:
+                    index -= 1
                 self.model.move_item_to(source_rid, source_section, source, index)
         self.block_drag = self.block_drop = self.block_drop_target = None
         self.drag = None
