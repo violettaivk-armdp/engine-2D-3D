@@ -367,6 +367,30 @@ class Editor(Screen):
             self.model.delete_instance(self.selected)
             self.selected = None
 
+    def duplicate_selected(self):
+        if self.selected is not None:
+            self.selected = self.model.duplicate_instance(self.selected)
+
+    def delete_type(self, name):
+        self.safely(self.model.delete_type, name)
+        if name not in self.model.data["types"]:
+            self.selected = self.selected_type = None
+            if self.brush == name:
+                self.brush = None
+
+    def delete_scene(self):
+        if self.scene == "main":
+            self.message = "Главную сцену удалить нельзя"
+            return
+        self.safely(self.model.delete_scene, self.scene)
+        if self.scene not in self.model.scenes():
+            self.scene = "main"
+            self.selected = None
+            self.reset_view()
+
+    def delete_function(self, name):
+        self.safely(self.model.delete_function, name)
+
     def handle(self, e):
         if e.type == pygame.TEXTINPUT and self.input_state:
             key, text, apply = self.input_state
@@ -745,9 +769,26 @@ class Editor(Screen):
         for name in data["types"]:
             self.put(flow, f"type.{name}", name, lambda n=name: self.choose_type(n),
                      ACCENT if self.brush == name else GOOD if self.selected_type == name else CHIP, side)
+            self.put(flow, f"type.{name}.del", "×", lambda n=name: self.delete_type(n), BAD, side)
         if not data["types"]:
             self.text_at("Добавьте объект кнопкой «+ объект»", x0, flow.y)
         flow.newline()
+        if self.selected is not None and self.selected < len(data["instances"]):
+            instance = data["instances"][self.selected]
+            spec = data["types"][instance["type"]]
+            self.put(flow, "insp.instance.copy", "Дублировать экземпляр",
+                     self.duplicate_selected, CHIP, side)
+            self.put(flow, "insp.instance.delete", "Удалить экземпляр",
+                     self.delete_selected, BAD, side)
+            flow.newline()
+            for key in ("x", "y", "w", "h"):
+                value = instance.get(key, spec[key])
+                width = self.button_width(self.field_label(f"insp.instance.{key}", value))
+                x, y = flow.place(width + 18)
+                self.text_at(key, x, y)
+                self.field(f"insp.instance.{key}", value, x + 16, y,
+                           lambda v, k=key: m.set_instance(self.selected, k, v), side)
+            flow.newline()
         t = self.selected_type
         if t in data["types"]:
             spec = data["types"][t]
@@ -770,6 +811,8 @@ class Editor(Screen):
             self.put(flow, "insp.fixed", "На экране (интерфейс)",
                      lambda: m.set_type(t, "fixed", not spec.get("fixed")),
                      GOOD if spec.get("fixed") else CHIP, side)
+            self.put(flow, "insp.type.delete", "Удалить тип",
+                     lambda: self.delete_type(t), BAD, side)
             flow.newline()
             for name, props in spec["behaviors"].items():
                 for prop, default in BEHAVIORS[name][1].items():
@@ -790,11 +833,39 @@ class Editor(Screen):
             x, y = flow.place(self.r.text_width(label, self.font) + 6)
             self.text_at(label, x, y)
             for var, value in spec["vars"].items():
-                self.put(flow, f"insp.var.{var}", f"{var}={tidy(value)}", lambda: None, CARD, side)
+                key = f"insp.var.{var}"
+                width = self.button_width(self.field_label(key, value))
+                x, y = flow.place(width)
+                self.field(key, value, x, y,
+                           lambda v, n=var: m.set_type_var(t, n, v), side)
+                self.put(flow, key + ".del", "×",
+                         lambda n=var: m.delete_type_var(t, n), BAD, side)
             x, y = flow.place(self.button_width(self.field_label("insp.newvar", "+")))
             self.field("insp.newvar", "", x, y, lambda v: m.add_type_var(t, v), side,
                        None if self.input_state and self.input_state[0] == "insp.newvar" else "+")
             flow.newline()
+        if data.get("functions"):
+            flow.newline()
+            self.text_at("ФУНКЦИИ", x0, flow.y)
+            flow.newline()
+            for name in data["functions"]:
+                self.put(flow, f"insp.function.{name}", name, lambda: None, CARD, side)
+                self.put(flow, f"insp.function.{name}.del", "×",
+                         lambda n=name: self.delete_function(n), BAD, side)
+        flow.newline()
+        self.text_at("ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ", x0, flow.y)
+        flow.newline()
+        for name, value in data["variables"].items():
+            key = f"insp.global.{name}"
+            width = self.button_width(self.field_label(key, value))
+            x, y = flow.place(width)
+            self.field(key, value, x, y,
+                       lambda v, n=name: m.set_variable(n, v), side)
+            self.put(flow, key + ".del", "×",
+                     lambda n=name: self.safely(m.delete_variable, n), BAD, side)
+        x, y = flow.place(self.button_width("+ переменная"))
+        self.button("insp.global.add", "+ переменная", x, y,
+                    lambda: self.edit_text("tool.var", "", m.add_variable), CHIP, side)
         if not self.game:
             x, y = flow.place(self.r.text_width("мир сцены", self.font) + 6)
             self.text_at("мир сцены", x, y)
@@ -803,9 +874,9 @@ class Editor(Screen):
                 x, y = flow.place(self.button_width(self.field_label(key, value)))
                 self.field(key, value, x, y, lambda v, a=axis: m.set_world(self.scene, a, v), side)
             flow.newline()
-        values = self.game.vars if self.game else data["variables"]
-        text = "   ".join(f"{k} = {tidy(v)}" for k, v in values.items())
-        self.r.text(self.fit(text, right - x0, 20), x0, flow.y + 4, 20, DIM)
+        if not self.game and self.scene != "main":
+            self.put(flow, "insp.scene.delete", "Удалить текущую сцену",
+                     self.delete_scene, BAD, side)
         self.side_height = flow.y + 30 - start
         self.region((side[0], side[1] + header_h, side[2], side[3] - header_h), "side_scroll", self.side_height)
         self.r.clip()
