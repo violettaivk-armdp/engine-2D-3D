@@ -69,6 +69,33 @@ def jumpthru(rt, inst, props, solids):
     pass
 
 
+@behavior("spawn_point", "Точка появления")
+def spawn_point(rt, inst, props, solids):
+    pass
+
+
+@behavior("respawn_point", "Точка респавна")
+def respawn_point(rt, inst, props, solids):
+    pass
+
+
+@behavior("attached", "Прикреплён к объекту")
+def attached(rt, inst, props, solids):
+    state = inst.behavior_state.get("attached")
+    if not state:
+        return
+    parent = state["parent"]
+    if not parent.alive:
+        inst.behavior_state.pop("attached", None)
+        return
+    radians = math.radians(parent.angle)
+    ox, oy = state["x"], state["y"]
+    inst.x = parent.x + ox * math.cos(radians) - oy * math.sin(radians)
+    inst.y = parent.y + ox * math.sin(radians) + oy * math.cos(radians)
+    if state["inherit_rotation"]:
+        inst.angle = (parent.angle + state["angle"]) % 360.0
+
+
 @behavior("platform", "Платформер", speed=220, acceleration=1200, deceleration=1600,
           jump=460, gravity=1200, max_fall=1500, double_jump=0)
 def platform(rt, inst, props, solids):
