@@ -1170,8 +1170,9 @@ class Editor(Screen):
                     self.r.box(hx - handle / 2, hy - handle / 2, handle, handle, bright)
                     self.r.box(hx - handle / 2 + thickness, hy - handle / 2 + thickness,
                                handle - 2 * thickness, handle - 2 * thickness, (35, 38, 48))
-            rotate_x = i.x + i.h / 2 * sine
-            rotate_y = i.y - i.h / 2 * cosine - 24 * scale
+            rotate_offset = i.h / 2 + 24 * scale
+            rotate_x = i.x + rotate_offset * sine
+            rotate_y = i.y - rotate_offset * cosine
             self.r.box(rotate_x - handle / 2, rotate_y - handle / 2, handle, handle, (255, 175, 80))
 
     def draw_picker(self):
