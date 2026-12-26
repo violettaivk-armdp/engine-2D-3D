@@ -290,3 +290,42 @@ class Renderer:
         data = bytes(GL.glReadPixels(0, 0, w, h, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE))
         surface = pygame.image.frombuffer(data, (w, h), "RGBA")
         return pygame.transform.flip(surface, False, True)
+
+    def draw_vector_batch(self, assets, batch, pan=(0.0, 0.0), zoom=1.0):
+        """Render TrueVV curve-preserving vector instances into the active frame."""
+        self.flush()
+        if not hasattr(self, "_vector_batch_renderer"):
+            from .vector_core.batch_renderer import VectorBatchRenderer
+            from .vector_core.opengl_driver import PyOpenGLVectorDriver
+
+            profile = "es300" if self.header.startswith("#version 300 es") else "desktop330"
+            self._vector_driver = PyOpenGLVectorDriver(GL, profile)
+            self._vector_batch_renderer = VectorBatchRenderer(self._vector_driver)
+        for asset in assets:
+            self._vector_batch_renderer.register_asset(asset)
+        self._vector_driver.set_render_state(0, self.frame_size, pan, zoom)
+        stats = self._vector_batch_renderer.render(batch)
+        self.texture = None
+        return stats
+
+    def vector_context_lost(self):
+        """Invalidate vector handles after an unexpected EGL/GL context loss."""
+        renderer = getattr(self, "_vector_batch_renderer", None)
+        if renderer is not None:
+            renderer.context_lost()
+        self.texture = None
+
+    def vector_context_restored(self):
+        """Recreate vector GPU resources from retained immutable CPU assets."""
+        renderer = getattr(self, "_vector_batch_renderer", None)
+        if renderer is not None:
+            renderer.context_restored()
+        self.texture = None
+
+    def close_vector_renderer(self, context_current=True):
+        """Release vector GPU resources before the owning GL context is destroyed."""
+        renderer = getattr(self, "_vector_batch_renderer", None)
+        if renderer is not None:
+            renderer.close(context_current=context_current)
+            del self._vector_batch_renderer
+            del self._vector_driver
