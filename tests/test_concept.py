@@ -279,5 +279,14 @@ class Concept(unittest.TestCase):
         self.assertEqual(len(model.find_rule("r1")[0]["do"]), 3)
 
 
+    def test_h21_renderer_normalizes_non_string_ui_labels(self):
+        from fuse.gfx import _text_value
+        self.assertEqual(_text_value(None), "")
+        self.assertEqual(_text_value("action"), "action")
+        self.assertEqual(_text_value(b"action"), b"action")
+        self.assertEqual(_text_value(42), "42")
+        self.assertEqual(_text_value(("action", 1)), "('action', 1)")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
