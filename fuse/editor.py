@@ -419,7 +419,7 @@ class Editor(Screen):
                                             ("do", "ДЕЙСТВИЯ · ВЫПОЛНЯЮТСЯ ПО ПОРЯДКУ", ACTIONS, "действие"),
                                             ("else", "ИНАЧЕ · ЕСЛИ УСЛОВИЯ НЕ ВЫПОЛНЕНЫ", ACTIONS, "иначе")):
             self.r.box(x + 8, y, max(right - x - 16, 0), self.bh, (42, 47, 64))
-            self.text_at(title, x + 14, y, (190, 198, 218))
+            self.text_at(self.fit(title, right - x - 24, self.font - 2), x + 14, y, (190, 198, 218))
             y += self.row
             for index, item in enumerate(rule.get(section, [])):
                 y = self.draw_item(rule, section, index, item, x, y)
@@ -442,12 +442,12 @@ class Editor(Screen):
 
     def draw_panel(self):
         self.r.clip(self.to_pixels(self.panel))
-        header_h = self.row + 8
+        header_h = self.row + 12
         self.r.box(self.panel[0], self.panel[1], self.panel[2], header_h, (27, 34, 49))
         self.r.text("ЛОГИКА  /  СОБЫТИЯ", self.panel[0] + 8, self.panel[1] + 3, self.font,
                     (190, 205, 232))
         caption = self.fit(self.focus_caption(), self.panel[2] - 16, self.font - 2)
-        self.r.text(caption, self.panel[0] + 8, self.panel[1] + self.bh * 0.55, self.font - 2, DIM)
+        self.r.text(caption, self.panel[0] + 8, self.panel[1] + self.bh * 0.85, self.font - 2, DIM)
         start = self.panel[1] + header_h + 4 - self.scroll
         y = start
         for rule in self.model.data["rules"]:
@@ -539,7 +539,7 @@ class Editor(Screen):
             context = f"Тип объекта «{self.selected_type}» · свойства типа"
         else:
             context = "Выберите экземпляр на сцене или тип объекта"
-        self.r.text(self.fit(context, side[2] - 16, self.font - 2), x0, side[1] + self.bh * 0.55,
+        self.r.text(self.fit(context, side[2] - 16, self.font - 2), x0, side[1] + self.bh * 0.85,
                     self.font - 2, DIM)
         start = side[1] + header_h + 4 - self.side_scroll
         flow = Flow(x0, start, right, self.row)
