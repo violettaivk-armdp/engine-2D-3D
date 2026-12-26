@@ -196,5 +196,52 @@ class Concept(unittest.TestCase):
         self.assertEqual(game.runtime_errors, {})
 
 
+    def test_h18_join_waits_for_all_tasks(self):
+        data = small([
+            rule("r1", op("start"), do=[
+                op("start_task", "worker", "task_a"),
+                op("start_task", "worker", "task_b"),
+                op("join_tasks", "task_a,task_b"),
+                op("add_global", "n", "10")]),
+            rule("r2", op("function", "worker"),
+                 do=[op("wait", "0.1"), op("add_global", "n", "1")])],
+            functions={"worker": {"params": []}})
+        data["variables"].update(task_a=0.0, task_b=0.0)
+        game = Game(data, Input())
+        steps(game, 10)
+        self.assertEqual(game.vars["n"], 0)
+        steps(game, 5)
+        self.assertEqual(game.vars["n"], 12)
+
+    def test_h18_race_returns_first_task_and_cancels_loser(self):
+        data = small([
+            rule("r1", op("start"), do=[
+                op("start_task", "slow", "task_a"),
+                op("start_task", "fast", "task_b"),
+                op("race_tasks", "task_a,task_b", "winner"),
+                op("add_global", "n", "10")]),
+            rule("r2", op("function", "slow"),
+                 do=[op("wait", "1"), op("add_global", "n", "1")]),
+            rule("r3", op("function", "fast"),
+                 do=[op("wait", "0.05"), op("add_global", "n", "2")])],
+            functions={"slow": {"params": []}, "fast": {"params": []}})
+        data["variables"].update(task_a=0.0, task_b=0.0, winner=0.0)
+        game = Game(data, Input())
+        steps(game, 10)
+        self.assertEqual(game.vars["winner"], game.vars["task_b"])
+        self.assertEqual(game.tasks[int(game.vars["task_a"])]["status"], "cancelled")
+        self.assertEqual(game.vars["n"], 12)
+
+    def test_h19_background_work_does_not_block_game_tick(self):
+        data = small([rule("r1", op("start"), do=[
+            op("start_background", "job", "sum_squares", "0", "10000"),
+            op("wait_background", "job", "result")])])
+        data["variables"].update(job=0.0, result=0.0)
+        game = Game(data, Input())
+        steps(game, 100)
+        self.assertEqual(game.vars["result"], 333283335000)
+        self.assertEqual(game.runtime_errors, {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
