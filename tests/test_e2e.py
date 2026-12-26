@@ -401,5 +401,18 @@ class E2E(unittest.TestCase):
         self.assertIn("UITemp", editor.model.data["types"])
         self.assertEqual(len(editor.model.data["instances"]), len(self.data["instances"]) + 1)
 
+        d.enter("tool.function", "ui_func()")
+        self.assertIn("ui_func", editor.model.data["functions"])
+        d.click("insp.function.ui_func.del")
+        self.assertNotIn("ui_func", editor.model.data["functions"])
+
+        d.enter("tool.newscene", "ui_scene")
+        self.assertIn("ui_scene", editor.model.scenes())
+        d.place("Coin", 120, 120)
+        self.assertTrue(any(item.get("scene") == "ui_scene" for item in editor.model.data["instances"]))
+        d.click("insp.scene.delete")
+        self.assertNotIn("ui_scene", editor.model.scenes())
+        self.assertFalse(any(item.get("scene") == "ui_scene" for item in editor.model.data["instances"]))
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
