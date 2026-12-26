@@ -933,6 +933,7 @@ class Editor(Screen):
         self.vector_scene.draw(
             self.r, data, items, self.base_dir, camera=self.camera, size=world,
             background_origin=self.camera, legacy_camera=(0, 0),
+            legacy_view_origin=self.camera,
         )
         if self.selected is not None and self.selected < len(everything) and everything[self.selected]:
             i = everything[self.selected]
