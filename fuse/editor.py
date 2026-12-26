@@ -597,6 +597,8 @@ class Editor(Screen):
                 label = "НЕ " + label
             color = GOOD if self.is_live(self.game.hit if self.game else {}, f"{rid}.{index}") else CARD
             self.put(flow, key + ".not", label, lambda: m.toggle_not(rid, index), color, self.panel)
+            self.put(flow, key + ".menu", "⋯",
+                     lambda: self.item_menu(rid, section, index), CHIP, self.panel)
         else:
             self.put(flow, key + ".op", label, lambda: self.item_menu(rid, section, index), CARD, self.panel)
         for a, ((_, kind), value) in enumerate(zip(m.params(spec, item["args"]) if spec else (), item["args"])):
