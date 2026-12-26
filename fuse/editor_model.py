@@ -57,6 +57,19 @@ class EditorModel:
         self.data["instances"] = [item for item in self.data["instances"] if item["type"] != name]
         self._changed()
 
+    def duplicate_type(self, name):
+        if name not in self.data["types"]:
+            raise ProjectError(f"нет объекта «{name}»")
+        base = f"{name}_copy"
+        target, suffix = base, 2
+        while target in self.data["types"] or target in self.data["variables"]:
+            target, suffix = f"{base}{suffix}", suffix + 1
+        check_name(target)
+        self._snapshot()
+        self.data["types"][target] = copy.deepcopy(self.data["types"][name])
+        self._changed()
+        return target
+
     def set_type_var(self, type_name, name, value):
         if name not in self.data["types"][type_name]["vars"]:
             raise ProjectError(f"нет переменной объекта «{name}»")
@@ -265,6 +278,14 @@ class EditorModel:
         self.data["instances"].insert(index + 1, clone)
         self._changed()
         return index + 1
+
+    def move_instance_order(self, index, step):
+        target = index + int(step)
+        if not 0 <= index < len(self.data["instances"]) or not 0 <= target < len(self.data["instances"]):
+            return
+        self._snapshot()
+        self.data["instances"].insert(target, self.data["instances"].pop(index))
+        self._changed()
 
     def delete_instance(self, index):
         self._snapshot()
