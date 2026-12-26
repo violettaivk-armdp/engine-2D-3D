@@ -282,12 +282,21 @@ class EditorModel:
         return index + 1
 
     def move_instance_order(self, index, step):
-        target = index + int(step)
-        if not 0 <= index < len(self.data["instances"]) or not 0 <= target < len(self.data["instances"]):
-            return
+        instances = self.data["instances"]
+        if not 0 <= index < len(instances):
+            return None
+        scene = instances[index].get("scene", "main")
+        indices = [i for i, item in enumerate(instances) if item.get("scene", "main") == scene]
+        position = indices.index(index) + int(step)
+        if not 0 <= position < len(indices):
+            return None
+        target = indices[position]
+        if target == index:
+            return index
         self._snapshot()
-        self.data["instances"].insert(target, self.data["instances"].pop(index))
+        instances[index], instances[target] = instances[target], instances[index]
         self._changed()
+        return target
 
     def delete_instance(self, index):
         self._snapshot()
