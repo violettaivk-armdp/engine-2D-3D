@@ -320,7 +320,9 @@ class Game:
         self.frame += 1
         self.time += DT
         self._advance_tasks()
-        solids = Grid([i for items in self.objects.values() for i in items if "solid" in i.behaviors])
+        all_instances = [i for items in self.objects.values() for i in items if i.alive]
+        solids = Grid([i for i in all_instances if "solid" in i.behaviors])
+        self.jumpthrus = Grid([i for i in all_instances if "jumpthru" in i.behaviors])
         for items in list(self.objects.values()):
             for inst in items:
                 for name, props in inst.behaviors.items():
