@@ -23,6 +23,8 @@ class Instance:
         self.image = spec.get("image")
         self.vector_asset_id = spec.get("vector_asset")
         self.behaviors = spec.get("behaviors", {})
+        self.behavior_state = {name: state for name, state in self.behavior_state.items()
+                               if name in self.behaviors}
         self.fixed = bool(spec.get("fixed"))  # интерфейс: не двигается вместе с камерой
 
 
