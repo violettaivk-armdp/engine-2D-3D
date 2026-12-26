@@ -117,7 +117,7 @@ class App:
                 self.screen.step()
         self.renderer.begin(*self.window.size)
         self.screen.draw()
-        self.renderer.flush()
+        self.renderer.end_frame()
         pygame.display.flip()
 
     def run(self, max_frames=None):
