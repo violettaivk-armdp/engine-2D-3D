@@ -109,6 +109,8 @@ def spawn_at(rt, sel, obj, point_type):
     inst = rt.spawn(obj, point.x, point.y)
     if inst:
         inst.angle = point.angle
+        if "bullet" in inst.behaviors:
+            inst.behavior_state["bullet"] = {"initialized": True}
         sel[obj] = [inst]
 
 
