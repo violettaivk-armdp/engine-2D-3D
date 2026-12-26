@@ -110,6 +110,28 @@ def topdown(rt, inst, props, solids):
     move(inst, inst.vx * rt.dt, inst.vy * rt.dt, solids)
 
 
+@behavior("car", "Автомобиль", max_speed=260, acceleration=220, deceleration=180, turn_speed=150)
+def car(rt, inst, props, solids):
+    inp, dt = rt.input, rt.dt
+    forward = math.cos(math.radians(inst.angle))
+    side = math.sin(math.radians(inst.angle))
+    speed = inst.vx * forward + inst.vy * side
+    throttle = inp.down("up") - inp.down("down")
+    steering = inp.down("right") - inp.down("left")
+    if throttle:
+        speed += throttle * props["acceleration"] * dt
+    else:
+        speed = math.copysign(max(0.0, abs(speed) - props["deceleration"] * dt), speed)
+    speed = min(max(speed, -props["max_speed"]), props["max_speed"])
+    if abs(speed) > 1.0:
+        inst.angle = (inst.angle + steering * props["turn_speed"] * dt * (1 if speed > 0 else -1)) % 360
+    radians = math.radians(inst.angle)
+    inst.vx, inst.vy = math.cos(radians) * speed, math.sin(radians) * speed
+    hit_x, hit_y = move(inst, inst.vx * dt, inst.vy * dt, solids)
+    if hit_x or hit_y:
+        inst.vx = inst.vy = 0.0
+
+
 @behavior("eightdir", "Движение на 8 направлений", speed=220, directions=8)
 def eightdir(rt, inst, props, solids):
     inp = rt.input
