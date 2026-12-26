@@ -99,7 +99,7 @@ class EditorModel:
         try:
             return float(raw or 0)
         except ValueError:
-            return raw.strip("\\\"'")
+            return raw.strip("\"'")
 
     def _add_named(self, table, text):
         name, _, raw = text.partition("=")
@@ -332,11 +332,12 @@ class EditorModel:
             raise ProjectError(f"нет функции «{name}»")
         self._snapshot()
         del self.data["functions"][name]
-        self.data["rules"] = [
-            rule for rule in self.data["rules"]
-            if not (rule.get("when", {}).get("op") == "function"
-                    and rule.get("when", {}).get("args", [None])[0] == name)
-        ]
+        def is_handler(rule):
+            when = rule.get("when") or {}
+            args = when.get("args") or []
+            return when.get("op") == "function" and bool(args) and args[0] == name
+
+        self.data["rules"] = [rule for rule in self.data["rules"] if not is_handler(rule)]
         self._changed()
 
     def defaults(self, spec, values=()):
