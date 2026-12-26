@@ -215,6 +215,9 @@ class Game:
         for task_id in tuple(self.tasks):
             self.cancel_task(task_id)
         self.tasks.clear()
+        for job in self.background_jobs.values():
+            job.cancel()
+        self.background_jobs.clear()
         self.project = copy.deepcopy(project)
         self.rules, self.errors = compile_rules(self.project)
         self.runtime_errors = {}
