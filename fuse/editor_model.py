@@ -272,6 +272,16 @@ class EditorModel:
         self.data["instances"][index][key] = number
         self._changed()
 
+    def set_instance_scene(self, index, scene):
+        if scene not in self.scenes():
+            raise ProjectError(f"нет сцены «{scene}»")
+        self._snapshot()
+        if scene == "main":
+            self.data["instances"][index].pop("scene", None)
+        else:
+            self.data["instances"][index]["scene"] = scene
+        self._changed()
+
     def duplicate_instance(self, index):
         clone = copy.deepcopy(self.data["instances"][index])
         clone["x"] = float(clone["x"]) + 16
