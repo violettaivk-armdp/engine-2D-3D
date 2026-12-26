@@ -181,8 +181,9 @@ class BuiltinBehaviors(unittest.TestCase):
             ]}], "else": [], "sub": [],
         }]
         keys = Input()
-        keys.held.update(("up", "right"))
         game = Game(validate(data), keys)
+        game.step()
+        keys.held.update(("up", "right"))
         for _ in range(60):
             game.step()
             game.input.end_step()
