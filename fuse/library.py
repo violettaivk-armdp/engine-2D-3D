@@ -128,6 +128,8 @@ action("wait", "подождать (сек)", "global", "seconds:number")(None)
 action("call", "вызвать функцию", "global", "name:func")(None)
 action("start_task", "запустить параллельную задачу", "global", "name:func", "task:var")(None)
 action("wait_task", "дождаться задачи", "global", "task:var")(None)
+action("join_tasks", "дождаться всех задач", "global", "tasks:tasks")(None)
+action("race_tasks", "дождаться первой задачи", "global", "tasks:tasks", "winner:var")(None)
 
 
 @action("cancel_task", "отменить задачу", "global", "task:var")
