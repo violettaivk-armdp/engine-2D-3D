@@ -239,6 +239,8 @@ class Editor(Screen):
         item = self.model.data["instances"][self.selected]
         if item.get("scene", "main") != self.scene:
             return None
+        spec = self.model.data["types"][item["type"]]
+        width, height = item.get("w", spec.get("w", 32)), item.get("h", spec.get("h", 32))
         world = self.to_world(pos)
         angle = math.radians(item.get("angle", 0.0))
         dx, dy = world[0] - item["x"], world[1] - item["y"]
@@ -248,16 +250,16 @@ class Editor(Screen):
         hit = 14 * scale
         for sx in (-1, 1):
             for sy in (-1, 1):
-                if (abs(local_x - sx * item.get("w", 32) / 2) <= hit and
-                        abs(local_y - sy * item.get("h", 32) / 2) <= hit):
+                if (abs(local_x - sx * width / 2) <= hit and
+                        abs(local_y - sy * height / 2) <= hit):
                     return {
                         "mode": "resize", "index": self.selected, "sx": sx, "sy": sy,
-                        "anchor_x": -sx * item.get("w", 32) / 2,
-                        "anchor_y": -sy * item.get("h", 32) / 2,
+                        "anchor_x": -sx * width / 2,
+                        "anchor_y": -sy * height / 2,
                         "center_x": item["x"], "center_y": item["y"],
                         "angle": angle, "first": True,
                     }
-        handle_local_y = -item.get("h", 32) / 2 - 24 * scale
+        handle_local_y = -height / 2 - 24 * scale
         handle_x = item["x"] - handle_local_y * math.sin(angle)
         handle_y = item["y"] + handle_local_y * math.cos(angle)
         if math.hypot(world[0] - handle_x, world[1] - handle_y) <= hit:
