@@ -896,6 +896,8 @@ class Editor(Screen):
             table = CONDITIONS if section == "if" else ACTIONS
             spec = table.get(source)
             label = spec.label if spec else source
+            if not isinstance(label, str):
+                label = str(source if label is None else label)
             px, py = self.last_pos[0] + 14, self.last_pos[1] + 14
             width = min(max(self.r.text_width(label, self.font) + 24, 100), max(self.W - 12, 100))
             px = min(px, self.W - width - 6)
