@@ -209,8 +209,12 @@ class Editor(Screen):
             if d.get("scene", "main") != self.scene:
                 continue
             spec = self.model.data["types"][d["type"]]
-            i = Instance(d["type"], spec, d["x"], d["y"], d.get("w"), d.get("h"))
-            if abs(pos[0] - i.x) <= max(i.w / 2, slack) and abs(pos[1] - i.y) <= max(i.h / 2, slack):
+            i = Instance(d["type"], spec, d["x"], d["y"], d.get("w"), d.get("h"), d.get("angle"))
+            dx, dy = pos[0] - i.x, pos[1] - i.y
+            angle = math.radians(i.angle)
+            local_x = dx * math.cos(angle) + dy * math.sin(angle)
+            local_y = -dx * math.sin(angle) + dy * math.cos(angle)
+            if abs(local_x) <= max(i.w / 2, slack) and abs(local_y) <= max(i.h / 2, slack):
                 return index
         return None
 
