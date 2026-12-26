@@ -81,7 +81,10 @@ def test_project_vector_library_resolves_type_asset_references():
     validated = validate(project)
     bridge = VectorSceneBridge(validated["vector_library"])
     instance = Instance("box", validated["types"]["box"], 10, 10)
-    assert bridge.asset_for(instance) == asset
+    resolved = bridge.asset_for(instance)
+    assert resolved.path == asset.path
+    assert resolved.fill == asset.fill
+    assert resolved.asset_id.startswith("hero.shape.")
 
 
 def test_scene_draw_keeps_vector_and_legacy_text_painter_order():
