@@ -12,6 +12,7 @@ from .behaviors import run_behavior
 from .compiler import compile_rules
 from .registry import BACKGROUND_FUNCTIONS
 from .world import Grid, Instance
+from .vector_core.scene import VectorSceneBridge
 
 _BACKGROUND_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="fuse-background")
 
@@ -29,6 +30,7 @@ class Game:
         self.scene = scene
         self.dt = DT
         self.project = copy.deepcopy(project)
+        self.vector_scene = VectorSceneBridge(self.project.get("vector_library"))
         self.rules, self.errors = compile_rules(self.project)
         self.reset()
 
@@ -226,6 +228,7 @@ class Game:
             job.cancel()
         self.background_jobs.clear()
         self.project = copy.deepcopy(project)
+        self.vector_scene = VectorSceneBridge(self.project.get("vector_library"))
         self.rules, self.errors = compile_rules(self.project)
         self.runtime_errors = {}
         self.world = tuple(self.project.get("scenes", {}).get(self.scene, {}).get("world", self.project["size"]))
@@ -378,8 +381,11 @@ class Game:
             renderer.view((0, 0, rect[2], rect[3]), world)
         else:
             renderer.view(rect, world)
-        draw_scene(renderer, self.project, (i for items in self.objects.values() for i in items),
-                   self.base_dir, self.camera)
+        self.vector_scene.draw(
+            renderer, self.project,
+            (i for items in self.objects.values() for i in items),
+            self.base_dir, self.camera, self.world,
+        )
         if name != "none":
             renderer.end_offscreen(rect, name, strength, self.time)
 
