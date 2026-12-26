@@ -68,6 +68,7 @@ class Editor(Screen):
             self.game = Game(self.model.data, self.window.input, self.window.audio,
                              base_dir=self.base_dir, scene=self.scene, save_path=self.path + ".save")
         self.selected = self.drag = self.picker = self.input_state = None
+        self.focus_key = None
         self.keyboard(False)
 
     def keyboard(self, show):
@@ -77,6 +78,7 @@ class Editor(Screen):
     def history(self, step):
         step()
         self.selected = self.drag = None
+        self.focus_key = None
 
     def save(self):
         projects.save(self.path, self.model.data)
@@ -283,8 +285,9 @@ class Editor(Screen):
             rid = parts[1]
             section = {"if": "условие", "do": "действие", "else": "ветка «иначе»",
                        "when": "триггер"}.get(parts[2], "свойство правила")
-            if len(parts) > 3 and parts[3].startswith("a"):
-                section += f", параметр {int(parts[3][1:]) + 1}"
+            argument = next((part for part in parts[4:] if part.startswith("a") and part[1:].isdigit()), None)
+            if argument:
+                section += f", параметр {int(argument[1:]) + 1}"
             return f"Выбрано: правило {rid} · {section}"
         if len(parts) > 1 and parts[0] == "type":
             return f"Выбрано: тип объекта «{parts[1]}»"
