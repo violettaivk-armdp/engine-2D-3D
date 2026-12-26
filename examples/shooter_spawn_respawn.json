@@ -85,16 +85,6 @@
             "0",
             "True"
           ]
-        },
-        {
-          "op": "attach_to",
-          "args": [
-            "Checkpoint",
-            "Player",
-            "-20",
-            "20",
-            "True"
-          ]
         }
       ],
       "else": [],
@@ -190,8 +180,7 @@
       ],
       "shape": "circle",
       "behaviors": {
-        "respawn_point": {},
-        "attached": {}
+        "respawn_point": {}
       },
       "vars": {}
     },
