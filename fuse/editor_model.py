@@ -262,7 +262,7 @@ class EditorModel:
         self.data["instances"][index].update(x=x, y=y)
         self._changed()
 
-    def set_instance(self, index, key, value):
+    def set_instance(self, index, key, value, record=True):
         if key not in ("x", "y", "w", "h", "angle"):
             raise ProjectError(f"неизвестное свойство экземпляра «{key}»")
         number = float(value)
@@ -270,7 +270,8 @@ class EditorModel:
             number = min(max(number, 1.0), 10000.0)
         elif key == "angle":
             number %= 360.0
-        self._snapshot()
+        if record:
+            self._snapshot()
         self.data["instances"][index][key] = number
         self._changed()
 
