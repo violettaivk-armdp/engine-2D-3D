@@ -3,7 +3,7 @@
 
 class Instance:
     __slots__ = ("type", "x", "y", "w", "h", "vx", "vy", "angle", "alive", "vars",
-                 "on_floor", "text", "color", "shape", "image", "behaviors", "fixed")
+                 "on_floor", "text", "color", "shape", "image", "vector_asset_id", "behaviors", "fixed")
 
     def __init__(self, type_name, spec, x, y, w=None, h=None):
         self.type, self.x, self.y = type_name, float(x), float(y)
@@ -20,6 +20,7 @@ class Instance:
         self.color = spec.get("color", [200, 200, 200])
         self.shape = spec.get("shape", "rect")
         self.image = spec.get("image")
+        self.vector_asset_id = spec.get("vector_asset")
         self.behaviors = spec.get("behaviors", {})
         self.fixed = bool(spec.get("fixed"))  # интерфейс: не двигается вместе с камерой
 
