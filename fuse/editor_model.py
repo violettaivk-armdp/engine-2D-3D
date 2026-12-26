@@ -232,7 +232,20 @@ class EditorModel:
         result = list(values)
         if spec.op == "call" and not result:
             return self.call_args(next(iter(self.data.get("functions", {})), ""))
-        if spec.op == "join_tasks" and not result:\n            tasks = [n for n, v in self.data["variables"].items() if type(v) in (int, float)]\n            return [",".join(tasks[:2])]\n        if spec.op == "race_tasks" and not result:\n            tasks = [n for n, v in self.data["variables"].items() if type(v) in (int, float)]\n            winner = next((n for n in tasks if n not in tasks[:2]), tasks[0] if tasks else "")\n            return [",".join(tasks[:2]), winner]\n        if spec.op == "start_background" and not result:\n            task = next((n for n, v in self.data["variables"].items() if type(v) in (int, float)), "")\n            return [task, "sum_squares", "0", "100000"]\n        if spec.op == "wait_background" and not result:\n            names = list(self.data["variables"])\n            return names[:2] if len(names) >= 2 else names * 2\n        if spec.op == "start_task" and not result:
+        if spec.op == "join_tasks" and not result:
+            tasks = [n for n, v in self.data["variables"].items() if type(v) in (int, float)]
+            return [",".join(tasks[:2])]
+        if spec.op == "race_tasks" and not result:
+            tasks = [n for n, v in self.data["variables"].items() if type(v) in (int, float)]
+            winner = next((n for n in tasks if n not in tasks[:2]), tasks[0] if tasks else "")
+            return [",".join(tasks[:2]), winner]
+        if spec.op == "start_background" and not result:
+            task = next((n for n, v in self.data["variables"].items() if type(v) in (int, float)), "")
+            return [task, "sum_squares", "0", "100000"]
+        if spec.op == "wait_background" and not result:
+            names = list(self.data["variables"])
+            return names[:2] if len(names) >= 2 else names * 2
+        if spec.op == "start_task" and not result:
             name = next(iter(self.data.get("functions", {})), "")
             variable = next((n for n, v in self.data["variables"].items()
                              if type(v) in (int, float)), "")
@@ -264,6 +277,9 @@ class EditorModel:
             return ["grayscale", "crt", "none"]
         if kind == "func":
             return list(self.data.get("functions", {}))
+        if kind == "background":
+            from .registry import BACKGROUND_FUNCTIONS
+            return list(BACKGROUND_FUNCTIONS)
         if kind == "scene":
             return self.scenes()
         if kind == "group":
