@@ -47,6 +47,9 @@ class Editor(Screen):
         self.brush = self.selected_type = self.selected = None
         self.focus_key = None
         self.scene = "main"
+        self.zoom = 1.0
+        self.camera = [0.0, 0.0]
+        self.pan_drag = None
         self.drag = None
         self.input_state = None  # (id, текст, функция применения)
         self.picker = None
@@ -138,14 +141,45 @@ class Editor(Screen):
         k = min(aw / pw, ah / ph)
         return ax + (aw - pw * k) / 2, ay + (ah - ph * k) / 2, pw * k, ph * k
 
-    def view_size(self):
-        """Редактор показывает весь мир сцены, игра — только экран камеры."""
+    def world_size(self):
         return self.model.data["size"] if self.game else self.model.world(self.scene)
 
+    def view_size(self):
+        """Размер видимой части мира с учётом масштаба редактора."""
+        width, height = self.world_size()
+        return (width / self.zoom, height / self.zoom) if not self.game else (width, height)
+
+    def clamp_camera(self):
+        world_w, world_h = self.world_size()
+        view_w, view_h = self.view_size()
+        self.camera[0] = min(max(self.camera[0], 0.0), max(world_w - view_w, 0.0))
+        self.camera[1] = min(max(self.camera[1], 0.0), max(world_h - view_h, 0.0))
+
+    def set_zoom(self, factor, anchor=None):
+        if self.game:
+            return
+        old_w, old_h = self.view_size()
+        rect = self.scene_rect()
+        if anchor is None:
+            anchor = (rect[0] + rect[2] / 2, rect[1] + rect[3] / 2)
+        fx = min(max((anchor[0] - rect[0]) / rect[2], 0.0), 1.0)
+        fy = min(max((anchor[1] - rect[1]) / rect[3], 0.0), 1.0)
+        world_x = self.camera[0] + fx * old_w
+        world_y = self.camera[1] + fy * old_h
+        self.zoom = min(max(self.zoom * factor, 0.5), 8.0)
+        new_w, new_h = self.view_size()
+        self.camera = [world_x - fx * new_w, world_y - fy * new_h]
+        self.clamp_camera()
+
+    def reset_view(self):
+        self.zoom, self.camera = 1.0, [0.0, 0.0]
+
     def to_world(self, ui_pos):
-        x, y, w, _ = self.scene_rect()
-        k = self.view_size()[0] / w
-        return (ui_pos[0] - x) * k, (ui_pos[1] - y) * k
+        x, y, w, h = self.scene_rect()
+        view_w, view_h = self.view_size()
+        origin = self.camera if not self.game else (0.0, 0.0)
+        return (origin[0] + (ui_pos[0] - x) * view_w / w,
+                origin[1] + (ui_pos[1] - y) * view_h / h)
 
     def instance_at(self, pos, slack=0):
         for index in range(len(self.model.data["instances"]) - 1, -1, -1):
@@ -178,7 +212,6 @@ class Editor(Screen):
             self.game.tap(x, y)
 
     def on_press(self, key, pos, button):
-        # Любое другое действие отменяет подтверждение; повтор «Меню» — это и есть согласие
         if key != "tool.menu":
             self.leave_armed = False
         if button == 1 and self.on_scene(key, pos):
@@ -187,10 +220,22 @@ class Editor(Screen):
                 d = self.model.data["instances"][found]
                 world = self.to_world(pos)
                 self.drag = [found, world[0] - d["x"], world[1] - d["y"], True]
+                self.selected, self.selected_type = found, d["type"]
+                return True
+            if not self.brush:
+                self.pan_drag = (pos, tuple(self.camera))
                 return True
         return False
 
     def on_drag(self, pos):
+        if self.pan_drag and self.pointer["moved"]:
+            start, origin = self.pan_drag
+            rect = self.scene_rect()
+            view_w, view_h = self.view_size()
+            self.camera = [origin[0] - (pos[0] - start[0]) * view_w / rect[2],
+                           origin[1] - (pos[1] - start[1]) * view_h / rect[3]]
+            self.clamp_camera()
+            return
         if not self.drag or not self.pointer["moved"]:
             return
         x, y = self.to_world(pos)
@@ -205,10 +250,18 @@ class Editor(Screen):
 
     def on_release(self):
         self.drag = None
+        self.pan_drag = None
 
     def cancel(self):
         super().cancel()
         self.drag = None
+        self.pan_drag = None
+
+    def wheel(self, delta):
+        if not self.game and self.last_pos and inside(self.scene_rect(), self.last_pos):
+            self.set_zoom(1.15 ** (-delta / 60), self.last_pos)
+            return
+        super().wheel(delta)
 
     def on_tap(self, key, pos, button):
         hit = self.areas.get(key)
@@ -676,6 +729,17 @@ class Editor(Screen):
 
     def draw_overlay(self):
         x, y, w, h = self.scene_area
+        if not self.game:
+            controls = (("scene.zoom_out", "−", lambda: self.set_zoom(1 / 1.25)),
+                        ("scene.zoom_in", "+", lambda: self.set_zoom(1.25)),
+                        ("scene.zoom_reset", "1:1", self.reset_view))
+            right = x + w - 6
+            for key, label, action in controls:
+                width = self.button_width(label)
+                right -= width
+                self.button(key, label, right, y + 6, action, CHIP)
+                right -= 4
+            self.r.text(f"{self.zoom:.2f}×", x + 8, y + 8, self.font, (255, 225, 130))
         if self.selected is not None and self.touch and not self.game:
             self.button("scene.delete", "Удалить", x + 6, y + h - self.bh - 6, self.delete_selected, BAD)
         if self.message:
@@ -686,7 +750,9 @@ class Editor(Screen):
     def draw_edit_scene(self, rect):
         data = self.model.data
         world = self.model.world(self.scene)
-        self.r.view(rect, world)
+        visible = self.view_size()
+        self.clamp_camera()
+        self.r.view(rect, visible, origin=self.camera)
         # Индексы совпадают с data["instances"]: чужие сцены заменены на None
         everything = [Instance(d["type"], data["types"][d["type"]], d["x"], d["y"], d.get("w"), d.get("h"))
                       if d.get("scene", "main") == self.scene else None for d in data["instances"]]
@@ -697,12 +763,22 @@ class Editor(Screen):
         draw_scene(self.r, data, items, self.base_dir, size=world)
         if self.selected is not None and self.selected < len(everything) and everything[self.selected]:
             i = everything[self.selected]
-            self.r.quad(i.x, i.y, i.w + 8, i.h + 8, (64, 110, 200, 55))
-            left, top = i.x - i.w / 2 - 4, i.y - i.h / 2 - 4
-            width, height, edge = i.w + 8, i.h + 8, 2.5
-            for x, y, w, h in ((left, top, width, edge), (left, top + height - edge, width, edge),
-                               (left, top, edge, height), (left + width - edge, top, edge, height)):
-                self.r.box(x, y, w, h, (105, 155, 255))
+            scale = visible[0] / rect[2]
+            pad, edge = 5 * scale, 3 * scale
+            left, top = i.x - i.w / 2 - pad, i.y - i.h / 2 - pad
+            width, height = i.w + 2 * pad, i.h + 2 * pad
+            self.r.box(i.x, i.y, i.w, i.h, (255, 220, 90, 34))
+            self.r.box(left, top, width, edge, (8, 12, 20))
+            self.r.box(left, top + height - edge, width, edge, (8, 12, 20))
+            self.r.box(left, top, edge, height, (8, 12, 20))
+            self.r.box(left + width - edge, top, edge, height, (8, 12, 20))
+            bright = (255, 224, 82)
+            thickness, handle = 2 * scale, 10 * scale
+            for hx in (left, left + width - handle):
+                for hy in (top, top + height - handle):
+                    self.r.box(hx, hy, handle, handle, bright)
+                    self.r.box(hx + thickness, hy + thickness, handle - 2 * thickness,
+                               handle - 2 * thickness, (35, 38, 48))
 
     def draw_picker(self):
         if not self.picker:
