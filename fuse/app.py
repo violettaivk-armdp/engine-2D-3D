@@ -95,6 +95,10 @@ class App:
         else:
             self.leave_to_menu()
 
+    def close(self):
+        """Release vector GPU resources while the window context is still current."""
+        self.renderer.close_vector_renderer(context_current=True)
+
     def tick(self, steps=1):
         """Один кадр. Тесты вызывают его же, поэтому проверяют настоящий цикл."""
         for event in self.window.poll():
@@ -144,6 +148,7 @@ def main(argv=None, root=None):
             return 2
     root = root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     window = Window("Fuse", W, H)
+    app = None
     try:
         app = App(root, window)
         if args.mode == "edit":
@@ -152,5 +157,9 @@ def main(argv=None, root=None):
             app.open_play(os.path.abspath(args.project))
         app.run(args.frames)
     finally:
-        window.close()
+        try:
+            if app is not None:
+                app.close()
+        finally:
+            window.close()
     return 0
