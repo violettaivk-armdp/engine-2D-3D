@@ -18,6 +18,7 @@ _BACKGROUND_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="fuse-ba
 
 DT = 1 / 60
 MAX_INSTANCES = 20000  # правило «создавать каждый тик» не должно повесить редактор
+MAX_RESPAWNABLE_PER_TYPE = 256
 MAX_WAITING = 2000
 MAX_TASKS = 2000
 MAX_CALL_DEPTH = 16
@@ -241,10 +242,13 @@ class Game:
         self.dead_objects = {n: self.dead_objects.get(n, []) for n in self.project["types"]}
         for name, items in self.objects.items():
             spec = self.project["types"][name]
-            for inst in items:
+            for inst in items + self.dead_objects.get(name, []):
                 inst.apply_look(spec)
                 for var, value in spec.get("vars", {}).items():
                     inst.vars.setdefault(var, value)
+            self.dead_objects[name] = [
+                inst for inst in self.dead_objects.get(name, []) if "respawnable" in inst.behaviors
+            ]
 
     def spawn(self, type_name, x, y, w=None, h=None, angle=None):
         if sum(map(len, self.objects.values())) >= MAX_INSTANCES:
@@ -316,6 +320,8 @@ class Game:
                 if inst.alive:
                     active.append(inst)
                 elif "respawnable" in inst.behaviors and inst not in dead:
+                    if len(dead) >= MAX_RESPAWNABLE_PER_TYPE:
+                        dead.pop(0)
                     dead.append(inst)
             self.objects[name] = active
 
