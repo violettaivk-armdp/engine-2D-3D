@@ -101,6 +101,66 @@ def spawn(rt, sel, obj, x, y):
         sel[obj] = [inst]
 
 
+@action("spawn_at", "создать в точке", "global", "obj:type", "point:type")
+def spawn_at(rt, sel, obj, point_type):
+    point = rt.first(sel, point_type)
+    if not point.alive or not ({"spawn_point", "respawn_point"} & set(point.behaviors)):
+        return
+    inst = rt.spawn(obj, point.x, point.y)
+    if inst:
+        inst.angle = point.angle
+        sel[obj] = [inst]
+
+
+@action("respawn_at", "респавн в точке", "global", "obj:type", "point:type")
+def respawn_at(rt, sel, obj, point_type):
+    point = rt.first(sel, point_type)
+    if not point.alive or not ({"spawn_point", "respawn_point"} & set(point.behaviors)):
+        return
+    targets = sel.get(obj, rt.objects.get(obj, ()))
+    for inst in targets:
+        inst.x, inst.y = point.x, point.y
+        inst.w = max(inst.w, 1.0)
+        inst.h = max(inst.h, 1.0)
+        inst.angle = point.angle
+        inst.vx = inst.vy = 0.0
+        inst.on_floor = False
+        inst.alive = True
+        inst.behavior_state.clear()
+
+
+@action("attach_to", "прикрепить к объекту", "global",
+       "child:type", "parent:type", "offset_x:number", "offset_y:number", "inherit_rotation:bool")
+def attach_to(rt, sel, child_type, parent_type, offset_x, offset_y, inherit_rotation):
+    parent = rt.first(sel, parent_type)
+    if not parent.alive:
+        return
+    for child in sel.get(child_type, rt.objects.get(child_type, ())):
+        child.behavior_state["attached"] = {
+            "parent": parent, "x": bounded(offset_x), "y": bounded(offset_y),
+            "inherit_rotation": bool(inherit_rotation),
+            "angle": child.angle - parent.angle if inherit_rotation else child.angle,
+        }
+
+
+@action("set_transform", "задать трансформацию", "instance",
+       "obj:type", "x:number", "y:number", "w:number", "h:number", "angle:number")
+def set_transform(rt, inst, x, y, w, h, angle):
+    inst.x, inst.y = bounded(x), bounded(y)
+    inst.w, inst.h = max(bounded(w, 1e4), 1.0), max(bounded(h, 1e4), 1.0)
+    inst.angle = bounded(angle, 360000.0) % 360.0
+
+
+@action("set_angle", "задать угол", "instance", "obj:type", "angle:number")
+def set_angle(rt, inst, angle):
+    inst.angle = bounded(angle, 360000.0) % 360.0
+
+
+@action("rotate_by", "повернуть на", "instance", "obj:type", "angle:number")
+def rotate_by(rt, inst, angle):
+    inst.angle = (inst.angle + bounded(angle, 360000.0)) % 360.0
+
+
 @action("play_sound", "звук", "global", "freq:number", "ms:number")
 def play_sound(rt, sel, freq, ms):
     if rt.audio:
