@@ -320,10 +320,14 @@ class EditorModel:
 
     def move_item_to(self, rule_id, section, index, target):
         items = self.find_rule(rule_id)[0].get(section, [])
-        if 0 <= index < len(items) and 0 <= target < len(items) and index != target:
-            self._snapshot()
-            items.insert(target, items.pop(index))
-            self._changed()
+        if not 0 <= index < len(items) or not 0 <= target <= len(items):
+            return
+        final_index = min(target, len(items) - 1)
+        if index == final_index:
+            return
+        self._snapshot()
+        items.insert(final_index, items.pop(index))
+        self._changed()
 
     def duplicate_item(self, rule_id, section, index):
         self._snapshot()
