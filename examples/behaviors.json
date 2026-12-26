@@ -1,0 +1,256 @@
+{
+  "format": 1,
+  "name": "Демонстрация Behaviors",
+  "size": [
+    960,
+    540
+  ],
+  "background": [
+    20,
+    26,
+    38
+  ],
+  "input": {
+    "left": [
+      "left",
+      "a"
+    ],
+    "right": [
+      "right",
+      "d"
+    ],
+    "up": [
+      "up",
+      "w"
+    ],
+    "down": [
+      "down",
+      "s"
+    ],
+    "jump": [
+      "space",
+      "up",
+      "w"
+    ]
+  },
+  "touch": {
+    "left": [
+      0,
+      0.5,
+      0.2,
+      0.5
+    ],
+    "right": [
+      0.2,
+      0.5,
+      0.2,
+      0.5
+    ],
+    "jump": [
+      0.6,
+      0.5,
+      0.4,
+      0.5
+    ]
+  },
+  "variables": {},
+  "rules": [],
+  "scenes": {},
+  "types": {
+    "Hero": {
+      "w": 28,
+      "h": 36,
+      "color": [
+        80,
+        190,
+        255
+      ],
+      "shape": "rect",
+      "behaviors": {
+        "platform": {
+          "speed": 240,
+          "jump": 470,
+          "gravity": 1300,
+          "double_jump": 1
+        }
+      },
+      "vars": {}
+    },
+    "Ground": {
+      "w": 820,
+      "h": 24,
+      "color": [
+        100,
+        110,
+        125
+      ],
+      "shape": "rect",
+      "behaviors": {
+        "solid": {}
+      },
+      "vars": {}
+    },
+    "Ledge": {
+      "w": 180,
+      "h": 16,
+      "color": [
+        190,
+        140,
+        80
+      ],
+      "shape": "rect",
+      "behaviors": {
+        "jumpthru": {}
+      },
+      "vars": {}
+    },
+    "Drone": {
+      "w": 24,
+      "h": 24,
+      "color": [
+        255,
+        190,
+        70
+      ],
+      "shape": "circle",
+      "behaviors": {
+        "sine": {
+          "amplitude": 34,
+          "period": 2,
+          "axis": 1
+        }
+      },
+      "vars": {}
+    },
+    "Walker": {
+      "w": 26,
+      "h": 26,
+      "color": [
+        100,
+        220,
+        150
+      ],
+      "shape": "rect",
+      "behaviors": {
+        "eightdir": {
+          "speed": 180,
+          "directions": 8
+        }
+      },
+      "vars": {}
+    },
+    "Car": {
+      "w": 42,
+      "h": 24,
+      "color": [
+        235,
+        100,
+        110
+      ],
+      "shape": "rect",
+      "behaviors": {
+        "car": {
+          "max_speed": 220,
+          "acceleration": 180,
+          "deceleration": 140,
+          "turn_speed": 130
+        }
+      },
+      "vars": {}
+    },
+    "Shot": {
+      "w": 12,
+      "h": 12,
+      "color": [
+        255,
+        245,
+        150
+      ],
+      "shape": "circle",
+      "behaviors": {
+        "bullet": {
+          "speed": 210,
+          "angle": 0,
+          "gravity": 0,
+          "bounce": 0
+        },
+        "wrap": {}
+      },
+      "vars": {}
+    },
+    "Label": {
+      "w": 280,
+      "h": 24,
+      "color": [
+        235,
+        240,
+        250
+      ],
+      "shape": "text",
+      "text": "",
+      "behaviors": {},
+      "vars": {}
+    }
+  },
+  "instances": [
+    {
+      "type": "Hero",
+      "x": 110,
+      "y": 450
+    },
+    {
+      "type": "Ground",
+      "x": 410,
+      "y": 520
+    },
+    {
+      "type": "Ledge",
+      "x": 240,
+      "y": 430
+    },
+    {
+      "type": "Drone",
+      "x": 390,
+      "y": 300
+    },
+    {
+      "type": "Walker",
+      "x": 650,
+      "y": 300
+    },
+    {
+      "type": "Car",
+      "x": 760,
+      "y": 450
+    },
+    {
+      "type": "Shot",
+      "x": 500,
+      "y": 180
+    },
+    {
+      "type": "Label",
+      "x": 110,
+      "y": 390,
+      "text": "PLATFORM: ← → / прыжок"
+    },
+    {
+      "type": "Label",
+      "x": 390,
+      "y": 250,
+      "text": "SINE: автоматическое движение"
+    },
+    {
+      "type": "Label",
+      "x": 650,
+      "y": 250,
+      "text": "8 DIRECTIONS: стрелки"
+    },
+    {
+      "type": "Label",
+      "x": 760,
+      "y": 410,
+      "text": "CAR: ↑ ↓ ← →"
+    }
+  ]
+}
