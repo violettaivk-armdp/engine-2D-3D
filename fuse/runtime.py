@@ -432,7 +432,8 @@ class Game:
     def state_hash(self):
         state = [(i.type, round(i.x, 4), round(i.y, 4), round(i.w, 4), round(i.h, 4),
                   round(i.angle, 4), i.alive, sorted(i.vars.items()))
-                 for items in self.objects.values() for i in items]
+                 for name, items in self.objects.items()
+                 for i in items + self.dead_objects.get(name, [])]
         return hashlib.sha256(repr((self.scene, state, sorted(self.vars.items()))).encode()).hexdigest()
 
 
