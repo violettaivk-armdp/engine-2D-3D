@@ -243,3 +243,19 @@ the document at the current frame size and submits the retained batch through th
 same TrueVV vector GPU resource manager. The existing Fuse screen system remains
 available; the retained UI is an opt-in UI path rather than an automatic replacement
 of existing screens.
+
+A minimal application loop can use the adapter as follows:
+
+```python
+from fuse.vector_ui import Panel, Button, Layout, UIDocument, UIInputRouter, VectorUIRenderer
+
+root = Panel("root", layout=Layout.stretch())
+root.add(Button("play", "PLAY", layout=Layout.box(24, 24, 100, 44)))
+document = UIDocument(root)
+input_router = UIInputRouter(document)
+ui_renderer = VectorUIRenderer()
+
+# Each frame, after polling Pygame:
+input_router.handle_events(events, *window.size)
+renderer.draw_ui(document, ui_renderer)
+```
