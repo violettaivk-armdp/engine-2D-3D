@@ -384,7 +384,7 @@ class Game:
         self.vector_scene.draw(
             renderer, self.project,
             (i for items in self.objects.values() for i in items),
-            self.base_dir, self.camera, self.world,
+            self.base_dir, self.camera, world,
         )
         if name != "none":
             renderer.end_offscreen(rect, name, strength, self.time)
