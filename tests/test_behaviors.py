@@ -194,6 +194,12 @@ class BuiltinBehaviors(unittest.TestCase):
         self.assertAlmostEqual(muzzle.x, player.x + 20 * math.cos(radians), delta=0.1)
         self.assertAlmostEqual(muzzle.y, player.y + 20 * math.sin(radians), delta=0.1)
         self.assertAlmostEqual(muzzle.angle, player.angle, delta=0.1)
+        player.w, player.h = 40, 40
+        game.step()
+        radians = math.radians(player.angle)
+        self.assertAlmostEqual(muzzle.x, player.x + 40 * math.cos(radians), delta=0.1)
+        self.assertAlmostEqual(muzzle.y, player.y + 40 * math.sin(radians), delta=0.1)
+        self.assertEqual((muzzle.w, muzzle.h), (8, 8))
 
     def test_attached_points_resume_following_respawned_parent(self):
         game = make_game(
