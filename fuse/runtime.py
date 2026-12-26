@@ -328,6 +328,8 @@ class Game:
                 if not inst.alive:
                     continue
                 for name, props in inst.behaviors.items():
+                    if name == "attached":
+                        continue
                     try:
                         run_behavior(self, name, inst, props, solids)
                     except Exception as err:
@@ -337,6 +339,18 @@ class Game:
                     solids.update(inst)
                 if inst.alive and "jumpthru" in inst.behaviors:
                     self.jumpthrus.update(inst)
+        # Attachments resolve after movement so sockets follow the parent's final transform this tick.
+        for items in list(self.objects.values()):
+            for inst in items:
+                if inst.alive and "attached" in inst.behaviors:
+                    try:
+                        run_behavior(self, "attached", inst, inst.behaviors["attached"], solids)
+                    except Exception as err:
+                        self.runtime_errors[f"behavior:{inst.type}:attached"] = f"{type(err).__name__}: {err}"
+                    if inst.alive and "solid" in inst.behaviors:
+                        solids.update(inst)
+                    if inst.alive and "jumpthru" in inst.behaviors:
+                        self.jumpthrus.update(inst)
         self.follow()
         taps, self.taps = self.taps, []
         for x, y in taps:
