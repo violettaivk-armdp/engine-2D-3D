@@ -234,8 +234,12 @@ by `VectorAssetStore`) and set `types.<type>.vector_asset` to an asset ID. Valid
 resolves every reference before play; the instance stores that ID and the scene bridge
 submits the corresponding asset through the same GPU batch renderer. Asset content
 revisions receive distinct GPU identities so hot reload cannot silently reuse stale
-geometry. The normal `App.tick → Player.draw → Controls.draw → Game.draw` path now
-submits the vector scene without requiring callers to invoke `draw_vector_batch`.
+geometry. The normal `App.tick → Player.draw → Controls.draw → Game.draw` path and the editor's
+scene preview both submit through this bridge. The active viewport scale and camera
+origin are translated into vector transforms; FBO passes retain their framebuffer.
+At frame end, resources not referenced by the current scene are released, while
+unchanged assets stay resident. The current GLES driver accepts 1–64 path segments
+per asset; project validation rejects unsupported custom assets before play.
 
 The native C++ extension is not required for CPU geometry. Optional native acceleration
 is not bundled, so the pure-Python distance implementation remains the portable path.
