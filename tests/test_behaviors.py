@@ -4,6 +4,8 @@ import unittest
 from fuse.platform import Input
 from fuse.project import new_project, validate
 from fuse.runtime import Game
+from fuse.registry import BEHAVIORS
+from fuse.world import Grid, Instance
 
 
 def make_game(types, instances, size=(960, 540), input_=None):
@@ -124,6 +126,42 @@ class BuiltinBehaviors(unittest.TestCase):
         )
         step(game, 1)
         self.assertEqual(game.objects["Ship"][0].x, 310)
+
+    def test_spatial_grid_tracks_moving_solid(self):
+        spec = thing(20, 20, {"solid": {}})
+        wall = Instance("Wall", spec, 100, 100)
+        grid = Grid([wall])
+        probe = Instance("Probe", thing(), 100, 100)
+        self.assertIn(wall, grid.near(probe))
+        wall.x = 240
+        grid.update(wall)
+        probe.x = 240
+        self.assertIn(wall, grid.near(probe))
+        probe.x = 100
+        self.assertNotIn(wall, grid.near(probe))
+
+    def test_behavior_exception_is_reported_without_stopping_game(self):
+        def broken(rt, inst, props, solids):
+            raise RuntimeError("behavior probe")
+
+        previous = BEHAVIORS.get("broken_probe")
+        BEHAVIORS["broken_probe"] = ("Проверка ошибки", {}, broken)
+        try:
+            game = make_game(
+                {"Actor": thing(20, 20, {"broken_probe": {}})},
+                [{"type": "Actor", "x": 100, "y": 100}],
+            )
+            game.step()
+            self.assertEqual(game.frame, 1)
+            self.assertEqual(game.runtime_errors["behavior:Actor:broken_probe"],
+                             "RuntimeError: behavior probe")
+            game.step()
+            self.assertEqual(game.frame, 2)
+        finally:
+            if previous is None:
+                BEHAVIORS.pop("broken_probe", None)
+            else:
+                BEHAVIORS["broken_probe"] = previous
 
     def test_platform_double_jump_is_configurable(self):
         keys = Input()
