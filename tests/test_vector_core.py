@@ -72,9 +72,9 @@ class VectorGeometryTests(unittest.TestCase):
             VectorInstance("b", layer=4, opacity=0.0),
         ))
         stats = renderer.render(batch)
-        self.assertEqual([name for name, _ in driver.drawn], ["b", "a", "a"])
+        self.assertEqual([name for name, _ in driver.drawn], ["b", "a"])
         self.assertEqual(stats.instances, 4)
-        self.assertEqual(stats.draw_calls, 3)
+        self.assertEqual(stats.draw_calls, 2)
         renderer.context_lost()
         renderer.context_restored()
         self.assertEqual(len(driver.created), 4)
