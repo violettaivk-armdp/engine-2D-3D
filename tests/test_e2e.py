@@ -303,5 +303,44 @@ class E2E(unittest.TestCase):
         self.assertNotEqual(runs[0], scripted(data, 240, seed=6).state_hash())
 
 
+    def test_h21_palette_drag_inserts_with_live_preview(self):
+        d = self.d
+        d.editor.scroll = 0
+        d.editor.palette_scroll = 0
+        d.frame()
+        self.assertIn("palette.do.add_global", d.editor.areas)
+        self.assertIn("rule.r1.add_do", d.editor.areas)
+        before = len(d.editor.model.find_rule("r1")[0]["do"])
+        preview = d.drag("palette.do.add_global", "rule.r1.add_do")
+        self.assertEqual(preview[0], ("palette", "r1", "do", "add_global"))
+        self.assertEqual(preview[1"] if False else preview[1][:3], ("r1", "do", before))
+        items = d.editor.model.find_rule("r1")[0]["do"]
+        self.assertEqual(len(items), before + 1)
+        self.assertEqual(items[-1]["op"], "add_global")
+
+    def test_h21_existing_block_drag_reorders_through_ui_events(self):
+        d = self.d
+        d.editor.scroll = 0
+        d.frame()
+        items = d.editor.model.find_rule("r1")[0]["do"]
+        before = [item["op"] for item in items]
+        preview = d.drag("rule.r1.do.0.op", "rule.r1.do.2.op")
+        self.assertEqual(preview[0], ("block", "r1", "do", 0))
+        self.assertEqual(preview[1][:3], ("r1", "do", 2))
+        after = [item["op"] for item in d.editor.model.find_rule("r1")[0]["do"]]
+        self.assertEqual(after, [before[1], before[2], before[0]])
+
+    def test_h21_palette_tap_inserts_without_modal_picker(self):
+        d = self.d
+        d.editor.palette_scroll = 0
+        d.frame()
+        before = len(d.editor.model.find_rule("r1")[0]["if"])
+        d.click("palette.if.once")
+        items = d.editor.model.find_rule("r1")[0]["if"]
+        self.assertEqual(len(items), before + 1)
+        self.assertEqual(items[-1]["op"], "once")
+        self.assertIsNone(d.editor.picker)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
