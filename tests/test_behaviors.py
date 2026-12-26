@@ -178,7 +178,7 @@ class BuiltinBehaviors(unittest.TestCase):
         data["rules"] = [{
             "id": "attach_muzzle", "when": {"op": "start", "args": []},
             "if": [], "do": [{"op": "attach_to", "args": [
-                "Muzzle", "Player", "20", "0", "True"
+                "Muzzle", "Player", "20", "0", "True", "True"
             ]}], "else": [], "sub": [],
         }]
         keys = Input()
@@ -210,7 +210,7 @@ class BuiltinBehaviors(unittest.TestCase):
         )
         player = game.objects["Player"][0]
         muzzle = game.objects["Muzzle"][0]
-        ACTIONS["attach_to"].fn(game, {}, "Muzzle", "Player", 20, 0, True)
+        ACTIONS["attach_to"].fn(game, {}, "Muzzle", "Player", 20, 0, True, True)
         player.alive = False
         game.step()
         self.assertIn("attached", muzzle.behavior_state)
