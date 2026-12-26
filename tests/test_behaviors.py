@@ -221,13 +221,16 @@ class BuiltinBehaviors(unittest.TestCase):
 
     def test_respawn_restores_dead_instance_at_respawn_point(self):
         game = make_game(
-            {"Player": thing(20, 30), "Checkpoint": thing(4, 4, {"respawn_point": {}})},
+            {"Player": thing(20, 30, {"respawnable": {}}), "Checkpoint": thing(4, 4, {"respawn_point": {}})},
             [{"type": "Player", "x": 10, "y": 10},
              {"type": "Checkpoint", "x": 240, "y": 180, "angle": 270}],
         )
         player = game.objects["Player"][0]
         player.alive = False
         player.w, player.h = 4, 5
+        game.step()
+        self.assertNotIn(player, game.objects["Player"])
+        self.assertIn(player, game.dead_objects["Player"])
         ACTIONS["respawn_at"].fn(game, {}, "Player", "Checkpoint")
         self.assertTrue(player.alive)
         self.assertEqual((player.x, player.y), (240, 180))
