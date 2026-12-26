@@ -79,6 +79,11 @@ def respawn_point(rt, inst, props, solids):
     pass
 
 
+@behavior("respawnable", "Можно возродить")
+def respawnable(rt, inst, props, solids):
+    pass
+
+
 @behavior("attached", "Прикреплён к объекту")
 def attached(rt, inst, props, solids):
     state = inst.behavior_state.get("attached")
