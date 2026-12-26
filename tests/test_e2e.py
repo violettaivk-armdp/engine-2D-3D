@@ -368,7 +368,15 @@ class E2E(unittest.TestCase):
         self.assertIsNone(preview[1])
         self.assertEqual(d.editor.model.find_rule("r1")[0]["do"], before)
 
-    def test_h22_resource_lifecycle_is_available_through_editor_widgets(self):
+    def test_h22_inspector_uses_instance_and_type_defaults_without_eager_key_errors(self):
+        editor = self.d.editor
+        editor.selected = 0
+        editor.selected_type = editor.model.data["instances"][0]["type"]
+        self.d.frame()
+        self.assertIn("insp.instance.x", editor.areas)
+        self.assertIn("insp.instance.w", editor.areas)
+
+    def test_h23_resource_lifecycle_is_available_through_editor_widgets(self):
         d, editor = self.d, self.d.editor
 
         d.enter("tool.var", "ui_temp=7")
