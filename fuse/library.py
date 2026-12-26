@@ -170,6 +170,14 @@ def set_angle(rt, inst, angle):
     inst.angle = bounded(angle, 360000.0) % 360.0
 
 
+@action("set_scale", "задать масштаб", "instance",
+       "obj:type", "scale_x:number", "scale_y:number")
+def set_scale(rt, inst, scale_x, scale_y):
+    sx, sy = max(bounded(scale_x, 1000.0), 0.01), max(bounded(scale_y, 1000.0), 0.01)
+    inst.w = min(inst.initial_size[0] * sx, 10000.0)
+    inst.h = min(inst.initial_size[1] * sy, 10000.0)
+
+
 @action("rotate_by", "повернуть на", "instance", "obj:type", "angle:number")
 def rotate_by(rt, inst, angle):
     inst.angle = (inst.angle + bounded(angle, 360000.0)) % 360.0
