@@ -12,12 +12,12 @@ layout(location=1) in vec4 a_rect;
 layout(location=2) in vec4 a_color;
 layout(location=3) in vec4 a_uv;
 layout(location=4) in vec2 a_misc;
-uniform vec2 u_world;
+uniform vec2 u_world; uniform vec2 u_origin;
 out vec4 v_color; out vec2 v_uv; out vec2 v_local; flat out float v_mode;
 void main() {
     float s = sin(a_misc.y), c = cos(a_misc.y);
     vec2 p = a_corner * a_rect.zw;
-    p = vec2(p.x*c - p.y*s, p.x*s + p.y*c) + a_rect.xy;
+    p = vec2(p.x*c - p.y*s, p.x*s + p.y*c) + a_rect.xy - u_origin;
     v_color = a_color; v_mode = a_misc.x; v_local = a_corner;
     v_uv = a_uv.xy + (a_corner + 0.5) * a_uv.zw;
     gl_Position = vec4(p.x/u_world.x*2.0 - 1.0, 1.0 - p.y/u_world.y*2.0, 0.0, 1.0);
@@ -109,6 +109,7 @@ class Renderer:
         self.header = shader_header(profile)
         self.program = _program(self.header, VERT, FRAG)
         self.u_world = GL.glGetUniformLocation(self.program, "u_world")
+        self.u_origin = GL.glGetUniformLocation(self.program, "u_origin")
         self.effects = {}
         self.vao = GL.glGenVertexArrays(1)
         self.empty_vao = GL.glGenVertexArrays(1)
@@ -145,8 +146,8 @@ class Renderer:
         GL.glClearColor(0, 0, 0, 1)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT)
 
-    def view(self, rect, world):
-        """rect — в пикселях от левого верхнего угла; world — логический размер внутри него."""
+    def view(self, rect, world, origin=(0, 0)):
+        """origin задаёт координату мира в левом верхнем углу видимой области."""
         self.flush()
         x, y, w, h = rect
         bottom = self._height() - y - h
@@ -155,6 +156,7 @@ class Renderer:
         GL.glScissor(x, bottom, w, h)
         GL.glUseProgram(self.program)
         GL.glUniform2f(self.u_world, float(world[0]), float(world[1]))
+        GL.glUniform2f(self.u_origin, float(origin[0]), float(origin[1]))
         self.view_rect = (x, y, w, h)
         self.pixel = w / world[0] if world[0] else 1.0
 
