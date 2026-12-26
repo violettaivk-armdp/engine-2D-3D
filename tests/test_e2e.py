@@ -329,6 +329,9 @@ class E2E(unittest.TestCase):
         self.assertEqual(preview[1][:3], ("r1", "do", 2))
         after = [item["op"] for item in d.editor.model.find_rule("r1")[0]["do"]]
         self.assertEqual(after, [before[1], before[0], before[2]])
+        d.editor.model.undo()
+        restored = [item["op"] for item in d.editor.model.find_rule("r1")[0]["do"]]
+        self.assertEqual(restored, before)
 
     def test_h21_palette_tap_inserts_without_modal_picker(self):
         d = self.d
