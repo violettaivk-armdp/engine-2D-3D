@@ -141,7 +141,7 @@ def attach_to(rt, sel, child_type, parent_type, offset_x, offset_y, inherit_rota
     parent = parents[0]
     inherit_rotation = bool(inherit_rotation)
     ox, oy = bounded(offset_x), bounded(offset_y)
-    state_angle = child_angle = parent.angle
+    state_angle = 0.0
     for child in sel.get(child_type, rt.objects.get(child_type, ())):
         state_angle = child.angle - parent.angle if inherit_rotation else child.angle
         child.behavior_state["attached"] = {
