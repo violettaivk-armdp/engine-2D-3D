@@ -438,6 +438,8 @@ class E2E(unittest.TestCase):
         data["instances"] = [{"type": "Actor", "x": 100, "y": 100}]
         editor.model.data = projects.validate(data)
         editor.model._changed()
+        editor.model.undo_stack.clear()
+        editor.model.redo_stack.clear()
         editor.scene, editor.selected, editor.selected_type = "main", 0, "Actor"
         d.frame()
 
@@ -459,6 +461,12 @@ class E2E(unittest.TestCase):
         item = editor.model.data["instances"][0]
         self.assertEqual((item["w"], item["h"]), (52, 48))
         self.assertEqual((item["x"], item["y"]), (106, 104))
+        editor.model.undo()
+        restored = editor.model.data["instances"][0]
+        self.assertEqual((restored["x"], restored["y"]), (100, 100))
+        self.assertNotIn("w", restored)
+        editor.model.redo()
+        item = editor.model.data["instances"][0]
 
         scale = editor.view_size()[0] / editor.scene_rect()[2]
         radius = item["h"] / 2 + 24 * scale
