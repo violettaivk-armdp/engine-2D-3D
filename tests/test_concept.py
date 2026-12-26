@@ -3,6 +3,7 @@ import copy
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -245,10 +246,12 @@ class Concept(unittest.TestCase):
         game.step()
         self.assertGreater(game.frame, 1)
         self.assertFalse(future.done(), "тяжёлая задача должна оставаться в фоне")
-        for _ in range(10000):
+        for index in range(10000):
             if future.done():
                 break
             game.step()
+            if index % 10 == 0:
+                time.sleep(0.001)
         self.assertTrue(future.done(), "фоновая задача не завершилась")
         self.assertEqual(game.vars["result"], 333333283333335000000)
         self.assertGreater(game.vars["n"], 1)
