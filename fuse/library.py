@@ -1,7 +1,7 @@
 """Базовый словарь правил. Пользовательские расширения выглядят точно так же."""
 import math
 
-from .registry import action, condition, function, trigger
+from .registry import action, background_function, condition, function, trigger
 from .world import overlap
 
 def bounded(v, limit=1e7):
@@ -175,3 +175,33 @@ function("count", "number", "type")(lambda rt, sel, t: float(len(rt.live(sel, t)
 @function("str", "string", "number")
 def _str(rt, sel, v):
     return str(int(v)) if math.isfinite(v) and v == int(v) else f"{v:.2f}"
+
+
+@background_function("sum_squares")
+def _sum_squares(start, stop):
+    start, stop = int(start), int(stop)
+    if stop < start or stop - start > 10_000_000:
+        raise ValueError("диапазон должен быть от 0 до 10 000 000 элементов")
+    return sum(value * value for value in range(start, stop))
+
+
+@background_function("count_primes")
+def _count_primes(start, stop):
+    start, stop = max(2, int(start)), int(stop)
+    if stop < start or stop - start > 2_000_000:
+        raise ValueError("диапазон должен быть от 0 до 2 000 000 элементов")
+    count = 0
+    for value in range(start, stop):
+        if value == 2:
+            count += 1
+        elif value > 2 and value % 2:
+            limit, divisor = math.isqrt(value), 3
+            while divisor <= limit and value % divisor:
+                divisor += 2
+            count += divisor > limit
+    return count
+
+
+action("start_background", "запустить фоновый расчёт", "global",
+       "job:var", "function:background", "start:number", "stop:number")(None)
+action("wait_background", "получить результат расчёта", "global", "job:var", "result:var")(None)
