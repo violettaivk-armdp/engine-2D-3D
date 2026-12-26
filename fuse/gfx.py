@@ -142,11 +142,13 @@ class Renderer:
         self.view_rect = (0, 0, 1, 1)
         self.frame_size = (1, 1)
         self.draw_calls = 0
+        self._vector_seen = set()
         GL.glEnable(GL.GL_BLEND)
         GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
 
     def begin(self, width, height):
         self.frame_size, self.draw_calls = (width, height), 0
+        self._vector_seen.clear()
         GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
         GL.glDisable(GL.GL_SCISSOR_TEST)
         GL.glViewport(0, 0, width, height)
@@ -200,6 +202,14 @@ class Renderer:
         GL.glDrawArraysInstanced(GL.GL_TRIANGLE_STRIP, 0, 4, len(self.batch) // 14)
         self.draw_calls += 1
         self.batch = array.array("f")
+
+    def end_frame(self):
+        """Flush the frame and retire vector assets no longer referenced by it."""
+        self.flush()
+        renderer = getattr(self, "_vector_batch_renderer", None)
+        if renderer is not None:
+            renderer.retain_assets(self._vector_seen)
+        self._vector_seen.clear()
 
     def _text_entry(self, text, size):
         text = _text_value(text)
@@ -303,6 +313,7 @@ class Renderer:
             self._vector_batch_renderer = VectorBatchRenderer(self._vector_driver)
         for asset in assets:
             self._vector_batch_renderer.register_asset(asset)
+            self._vector_seen.add(asset.asset_id)
         x, y, width, height = self.view_rect
         bottom = self._height() - y - height
         target = self.fbo if self.target is not None else 0
