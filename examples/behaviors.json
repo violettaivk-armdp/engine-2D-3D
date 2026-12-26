@@ -178,8 +178,8 @@
       },
       "vars": {}
     },
-    "Label": {
-      "w": 280,
+    "LabelPlatform": {
+      "w": 300,
       "h": 24,
       "color": [
         235,
@@ -187,7 +187,46 @@
         250
       ],
       "shape": "text",
-      "text": "",
+      "text": "PLATFORM: ← → / прыжок",
+      "behaviors": {},
+      "vars": {}
+    },
+    "LabelSine": {
+      "w": 300,
+      "h": 24,
+      "color": [
+        235,
+        240,
+        250
+      ],
+      "shape": "text",
+      "text": "SINE: автоматическое движение",
+      "behaviors": {},
+      "vars": {}
+    },
+    "LabelEight": {
+      "w": 300,
+      "h": 24,
+      "color": [
+        235,
+        240,
+        250
+      ],
+      "shape": "text",
+      "text": "8 DIRECTIONS: стрелки",
+      "behaviors": {},
+      "vars": {}
+    },
+    "LabelCar": {
+      "w": 300,
+      "h": 24,
+      "color": [
+        235,
+        240,
+        250
+      ],
+      "shape": "text",
+      "text": "CAR: ↑ ↓ ← →",
       "behaviors": {},
       "vars": {}
     }
@@ -229,28 +268,24 @@
       "y": 180
     },
     {
-      "type": "Label",
+      "type": "LabelPlatform",
       "x": 110,
-      "y": 390,
-      "text": "PLATFORM: ← → / прыжок"
+      "y": 390
     },
     {
-      "type": "Label",
+      "type": "LabelSine",
       "x": 390,
-      "y": 250,
-      "text": "SINE: автоматическое движение"
+      "y": 250
     },
     {
-      "type": "Label",
+      "type": "LabelEight",
       "x": 650,
-      "y": 250,
-      "text": "8 DIRECTIONS: стрелки"
+      "y": 250
     },
     {
-      "type": "Label",
+      "type": "LabelCar",
       "x": 760,
-      "y": 410,
-      "text": "CAR: ↑ ↓ ← →"
+      "y": 410
     }
   ]
 }
