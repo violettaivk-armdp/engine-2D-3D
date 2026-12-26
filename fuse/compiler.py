@@ -182,8 +182,8 @@ class _RuleCompiler:
                     tasks = self.arguments(spec, values, sel, None)[0]
                     self.emit(depth, f"yield from rt.join_tasks({tasks})")
                 elif spec.op == "race_tasks":
-                    if len(values) != 2 or values[1] not in self.project["variables"]:
-                        raise ExprError("нужна переменная для ID победившей задачи")
+                    if len(values) != 2 or values[1] not in self.project["variables"] or type(self.project["variables"][values[1]]) not in (int, float):
+                        raise ExprError("нужна числовая переменная для ID победившей задачи")
                     tasks = self.arguments(spec, values, sel, None)[0]
                     self.emit(depth, f"rt.vars[{values[1]!r}] = yield from rt.race_tasks({tasks})")
                 elif spec.op == "start_background":
@@ -192,8 +192,10 @@ class _RuleCompiler:
                     args = self.arguments(spec, values, sel, None)
                     self.emit(depth, f"rt.vars[{values[0]!r}] = rt.start_background({args[1]}, {args[2]}, {args[3]})")
                 elif spec.op == "wait_background":
-                    if len(values) != 2 or any(value not in self.project["variables"] for value in values):
-                        raise ExprError("нужны переменные фоновой задачи и результата")
+                    if (len(values) != 2 or any(value not in self.project["variables"] for value in values)
+                            or type(self.project["variables"][values[0]]) not in (int, float)
+                            or type(self.project["variables"][values[1]]) not in (int, float)):
+                        raise ExprError("нужны числовые переменные фоновой задачи и результата")
                     self.emit(depth, f"rt.vars[{values[1]!r}] = yield from rt.wait_background(rt.vars[{values[0]!r}])")
                 elif spec.kind == "instance":
                     type_name = self.type_name(values[0], spec)
