@@ -299,6 +299,20 @@ class EditorModel:
             item["args"] = item["args"][:2] + self.call_args(value)[1:]
         self._changed()
 
+    def move_item(self, rule_id, section, index, step):
+        items = self.find_rule(rule_id)[0].get(section, [])
+        target = index + step
+        if 0 <= index < len(items) and 0 <= target < len(items):
+            self._snapshot()
+            items.insert(target, items.pop(index))
+            self._changed()
+
+    def duplicate_item(self, rule_id, section, index):
+        self._snapshot()
+        items = self.find_rule(rule_id)[0].setdefault(section, [])
+        items.insert(index + 1, copy.deepcopy(items[index]))
+        self._changed()
+
     def toggle_not(self, rule_id, index):
         self._snapshot()
         item = self.find_rule(rule_id)[0]["if"][index]
