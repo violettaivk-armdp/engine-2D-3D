@@ -154,16 +154,17 @@ class _RuleCompiler:
                     raise ExprError(f"неизвестное действие «{act['op']}»")
                 values = act.get("args", [])
                 if spec.op == "wait":
-                    # Всё, что ниже, становится продолжением со снимком выборки и параметров
                     seconds = self.arguments(spec, values, sel, None)[0]
-                    later = self.name("k")
-                    self.emit(depth, f"def {later}(rt, {sel}=dict({sel}), args=args):")
-                    self.emit(depth + 1, "pass")
-                    self.actions(rid, branch, actions[position + 1:], sel, depth + 1, tail)
-                    self.emit(depth, f"rt.later({seconds}, {later}, {rid!r})")
-                    return
+                    self.emit(depth, f"yield {seconds}")
+                    continue
                 if spec.op == "call":
                     self.call(spec, values, sel, depth)
+                elif spec.op == "start_task":
+                    self.start_task(values, sel, depth)
+                elif spec.op == "wait_task":
+                    if len(values) != 1 or values[0] not in self.project["variables"]:
+                        raise ExprError("нужна переменная с идентификатором задачи")
+                    self.emit(depth, f"yield from rt.wait_task(rt.vars[{values[0]!r}])")
                 elif spec.kind == "instance":
                     type_name = self.type_name(values[0], spec)
                     args = self.arguments(spec, values, sel, type_name)[1:]
@@ -186,7 +187,22 @@ class _RuleCompiler:
         if len(values) != len(params) + 1:
             raise ExprError(f"«{name}»: нужно параметров {len(params)}")
         items = ", ".join(f"{p!r}: {self.expr(v, sel, None, t)}" for (p, t), v in zip(params, values[1:]))
-        self.emit(depth, f"rt.call({name!r}, {sel}, {{{items}}})")
+        self.emit(depth, f"yield from rt.call({name!r}, {sel}, {{{items}}})")
+
+    def start_task(self, values, sel, depth):
+        name = values[0] if values else ""
+        variable = values[1] if len(values) > 1 else ""
+        target = self.project.get("functions", {}).get(name)
+        if target is None:
+            raise ExprError(f"нет функции «{name}»")
+        if variable not in self.project["variables"] or type(self.project["variables"][variable]) not in (int, float):
+            raise ExprError("идентификатор задачи нужно хранить в числовой переменной")
+        params = target["params"]
+        if len(values) != len(params) + 2:
+            raise ExprError(f"«{name}»: нужно параметров {len(params)}")
+        items = ", ".join(f"{p!r}: {self.expr(v, sel, None, t)}"
+                          for (p, t), v in zip(params, values[2:]))
+        self.emit(depth, f"rt.vars[{variable!r}] = rt.start_task({name!r}, {sel}, {{{items}}})")
 
 
 def compile_rule(project, rule):
@@ -214,6 +230,7 @@ def compile_rule(project, rule):
         raise RuleError(rule["id"], "when", f"нет сцены «{rule['scene']}»")
     compiler = _RuleCompiler(project, params)
     compiler.emit(0, "def run(rt, incoming, args=None):")
+    compiler.emit(1, "if False: yield 0")
     compiler.rule(rule, "incoming", 1)
     source = "\n".join(compiler.lines)
     scope = {
