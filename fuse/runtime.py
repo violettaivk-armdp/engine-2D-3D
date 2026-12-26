@@ -83,15 +83,9 @@ class Game:
         return rule.group not in self.off and rule.scene in (None, self.scene)
 
     def call(self, name, sel, args):
-        if self.depth >= MAX_CALL_DEPTH:
-            raise RecursionError(f"функция «{name}» вызывает сама себя слишком глубоко")
-        self.depth += 1
-        try:
-            for rule in self.rules:
-                if rule.trigger == "function" and rule.arg == name and self.active(rule):
-                    yield from rule.fn(self, sel, args)
-        finally:
-            self.depth -= 1
+        for rule in self.rules:
+            if rule.trigger == "function" and rule.arg == name and self.active(rule):
+                yield from rule.fn(self, sel, args)
 
     def _new_task(self, rule_id, coroutine):
         if len(self.tasks) >= MAX_TASKS:
