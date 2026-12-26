@@ -228,3 +228,18 @@ The native C++ extension is not required for CPU geometry. Optional native accel
 is not bundled, so the pure-Python distance implementation remains the portable path.
 The GLES driver requires an actual ES 3.0 context; Android device validation remains
 a separate acceptance step.
+
+
+### Retained vector UI
+
+The retained UI layer is available as `fuse.vector_ui`. Its widget tree, logical-pixel
+layout, pointer capture, modal/focus routing, text glyph geometry and incremental
+per-widget batch cache are independent of the graphics context. `UIInputRouter`
+adapts Pygame mouse, touch and keyboard events to `UIDocument`.
+
+To draw the UI, create a `UIDocument` and `VectorUIRenderer`, then call
+`Renderer.draw_ui(document, ui_renderer)` after the world pass. The method lays out
+the document at the current frame size and submits the retained batch through the
+same TrueVV vector GPU resource manager. The existing Fuse screen system remains
+available; the retained UI is an opt-in UI path rather than an automatic replacement
+of existing screens.
