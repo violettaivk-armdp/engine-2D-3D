@@ -253,6 +253,7 @@ class Concept(unittest.TestCase):
             if index % 10 == 0:
                 time.sleep(0.001)
         self.assertTrue(future.done(), "фоновая задача не завершилась")
+        game.step()  # дождаться, пока игровой планировщик заберёт готовый результат
         self.assertEqual(game.vars["result"], 333333283333335000000)
         self.assertGreater(game.vars["n"], 1)
         self.assertEqual(game.runtime_errors, {})
