@@ -243,5 +243,17 @@ class Concept(unittest.TestCase):
         self.assertEqual(game.runtime_errors, {})
 
 
+    def test_h20_editor_blocks_can_be_reordered_and_undone(self):
+        model = EditorModel(small([rule("r1", do=[
+            op("add_global", "n", "1"),
+            op("add_global", "n", "2")])]))
+        model.move_item_to("r1", "do", 0, 1)
+        self.assertEqual([item["args"][1] for item in model.find_rule("r1")[0]["do"]], ["2", "1"])
+        model.undo()
+        self.assertEqual([item["args"][1] for item in model.find_rule("r1")[0]["do"]], ["1", "2"])
+        model.duplicate_item("r1", "do", 0)
+        self.assertEqual(len(model.find_rule("r1")[0]["do"]), 3)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
