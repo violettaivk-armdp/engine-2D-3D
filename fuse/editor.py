@@ -857,7 +857,7 @@ class Editor(Screen):
                      "Сцена: " + instance.get("scene", "main"),
                      self.cycle_instance_scene, CHIP, side)
             flow.newline()
-            for key in ("x", "y", "w", "h"):
+            for key in ("x", "y", "w", "h", "angle"):
                 value = instance.get(key, spec.get(key, 0 if key in ("x", "y") else 32))
                 width = self.button_width(self.field_label(f"insp.instance.{key}", value))
                 x, y = flow.place(width + 18)
