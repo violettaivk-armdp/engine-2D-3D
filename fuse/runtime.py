@@ -50,6 +50,7 @@ class Game:
         self.scene, self.next_scene = name, None
         self.world = tuple(p.get("scenes", {}).get(name, {}).get("world", p["size"]))
         self.objects = {type_name: [] for type_name in p["types"]}
+        self.dead_objects = {type_name: [] for type_name in p["types"]}
         for data in p["instances"]:
             if data.get("scene", "main") == name:
                 self.spawn(data["type"], data["x"], data["y"], data.get("w"), data.get("h"), data.get("angle"))
@@ -237,6 +238,7 @@ class Game:
             if name not in self.vars or type(self.vars[name]) is not type(value):
                 self.vars[name] = value
         self.objects = {n: self.objects.get(n, []) for n in self.project["types"]}
+        self.dead_objects = {n: self.dead_objects.get(n, []) for n in self.project["types"]}
         for name, items in self.objects.items():
             spec = self.project["types"][name]
             for inst in items:
@@ -307,14 +309,22 @@ class Game:
         except Exception as err:  # ошибка расширения не должна закрывать редактор
             self.runtime_errors[rule_id] = f"{type(err).__name__}: {err}"
 
+    def _prune_objects(self):
+        for name, items in self.objects.items():
+            active, dead = [], self.dead_objects.setdefault(name, [])
+            for inst in items:
+                if inst.alive:
+                    active.append(inst)
+                elif "respawnable" in inst.behaviors and inst not in dead:
+                    dead.append(inst)
+            self.objects[name] = active
+
     def _run(self, rule, incoming, args=None):
         try:
             self._new_task(rule.id, rule.fn(self, incoming, args))
         except Exception as err:
             self.runtime_errors[rule.id] = f"{type(err).__name__}: {err}"
-        for name, items in self.objects.items():
-            if any(not i.alive for i in items):
-                self.objects[name] = [i for i in items if i.alive]
+        self._prune_objects()
 
     def step(self):
         self.frame += 1
@@ -390,9 +400,7 @@ class Game:
                         self._run(rule, sel)
         self.signals.clear()
         self.input.end_step()
-        for name, items in self.objects.items():
-            if any(not i.alive for i in items):
-                self.objects[name] = [i for i in items if i.alive]
+        self._prune_objects()
         if self.restart_requested:
             self.reset()
         elif self.next_scene:
