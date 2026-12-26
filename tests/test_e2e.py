@@ -428,5 +428,49 @@ class E2E(unittest.TestCase):
         self.assertNotIn("ui_scene", editor.model.scenes())
         self.assertFalse(any(item.get("scene") == "ui_scene" for item in editor.model.data["instances"]))
 
+    def test_instance_transform_handles_resize_and_rotate_via_mouse_events(self):
+        d, editor = self.d, self.d.editor
+        data = projects.new_project()
+        data["types"] = {
+            "Actor": {"w": 40, "h": 40, "color": [90, 170, 255],
+                      "shape": "rect", "behaviors": {}, "vars": {}}
+        }
+        data["instances"] = [{"type": "Actor", "x": 100, "y": 100}]
+        editor.model.data = projects.validate(data)
+        editor.model._changed()
+        editor.scene, editor.selected, editor.selected_type = "main", 0, "Actor"
+        d.frame()
+
+        def screen(x, y):
+            sx, sy, sw, sh = editor.scene_rect()
+            vw, vh = editor.view_size()
+            return int(sx + (x - editor.camera[0]) * sw / vw), int(
+                sy + (y - editor.camera[1]) * sh / vh
+            )
+
+        start, finish = screen(120, 120), screen(132, 128)
+        d.post(pygame.MOUSEBUTTONDOWN, pos=start, button=1)
+        d.frame()
+        d.post(pygame.MOUSEMOTION, pos=finish,
+               rel=(finish[0] - start[0], finish[1] - start[1]), buttons=(1, 0, 0))
+        d.frame()
+        d.post(pygame.MOUSEBUTTONUP, pos=finish, button=1)
+        d.frame()
+        item = editor.model.data["instances"][0]
+        self.assertEqual((item["w"], item["h"]), (52, 48))
+        self.assertEqual((item["x"], item["y"]), (106, 104))
+
+        scale = editor.view_size()[0] / editor.scene_rect()[2]
+        radius = item["h"] / 2 + 24 * scale
+        start, finish = screen(item["x"], item["y"] - radius), screen(item["x"] + radius, item["y"])
+        d.post(pygame.MOUSEBUTTONDOWN, pos=start, button=1)
+        d.frame()
+        d.post(pygame.MOUSEMOTION, pos=finish,
+               rel=(finish[0] - start[0], finish[1] - start[1]), buttons=(1, 0, 0))
+        d.frame()
+        d.post(pygame.MOUSEBUTTONUP, pos=finish, button=1)
+        d.frame()
+        self.assertAlmostEqual(editor.model.data["instances"][0]["angle"], 90, delta=2)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
