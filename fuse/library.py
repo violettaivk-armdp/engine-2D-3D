@@ -138,14 +138,18 @@ def respawn_at(rt, sel, obj, point_type):
 
 
 @action("attach_to", "прикрепить к объекту", "global",
-       "child:type", "parent:type", "offset_x:number", "offset_y:number", "inherit_rotation:bool")
-def attach_to(rt, sel, child_type, parent_type, offset_x, offset_y, inherit_rotation):
+       "child:type", "parent:type", "offset_x:number", "offset_y:number",
+       "inherit_rotation:bool", "inherit_scale:bool")
+def attach_to(rt, sel, child_type, parent_type, offset_x, offset_y, inherit_rotation, inherit_scale):
     parents = rt.live(sel, parent_type)
     if not parents:
         return
     parent = parents[0]
     inherit_rotation = bool(inherit_rotation)
     ox, oy = bounded(offset_x), bounded(offset_y)
+    inherit_scale = bool(inherit_scale)
+    scale_x = parent.w / parent.initial_size[0] if inherit_scale else 1.0
+    scale_y = parent.h / parent.initial_size[1] if inherit_scale else 1.0
     state_angle = 0.0
     for child in sel.get(child_type, rt.objects.get(child_type, ())):
         if not child.alive:
@@ -153,15 +157,19 @@ def attach_to(rt, sel, child_type, parent_type, offset_x, offset_y, inherit_rota
         state_angle = child.angle - parent.angle if inherit_rotation else child.angle
         child.behavior_state["attached"] = {
             "parent": parent, "x": ox, "y": oy,
-            "inherit_rotation": inherit_rotation, "angle": state_angle,
+            "inherit_rotation": inherit_rotation, "inherit_scale": inherit_scale,
+            "angle": state_angle,
         }
+        child.w = child.initial_size[0] * scale_x
+        child.h = child.initial_size[1] * scale_y
         if inherit_rotation:
             radians = math.radians(parent.angle)
-            child.x = parent.x + ox * math.cos(radians) - oy * math.sin(radians)
-            child.y = parent.y + ox * math.sin(radians) + oy * math.cos(radians)
+            local_x, local_y = ox * scale_x, oy * scale_y
+            child.x = parent.x + local_x * math.cos(radians) - local_y * math.sin(radians)
+            child.y = parent.y + local_x * math.sin(radians) + local_y * math.cos(radians)
             child.angle = (parent.angle + state_angle) % 360.0
         else:
-            child.x, child.y = parent.x + ox, parent.y + oy
+            child.x, child.y = parent.x + ox * scale_x, parent.y + oy * scale_y
 
 
 @action("set_transform", "задать трансформацию", "instance",
