@@ -35,12 +35,12 @@ from .geometry_contract import GeometrySpace, GeometryTolerance, WORLD_SPACE, SC
 from .batch_renderer import VectorGPUDriver, VectorBatchRenderer, VectorBatchStats
 
 def __getattr__(name):
-    if name in {\"MAX_VECTOR_SEGMENTS\", \"OpenGLVectorAsset\", \"PyOpenGLVectorDriver\"}:
+    if name in {"MAX_VECTOR_SEGMENTS", "OpenGLVectorAsset", "PyOpenGLVectorDriver"}:
         from . import opengl_driver
         value = getattr(opengl_driver, name)
         globals()[name] = value
         return value
-    raise AttributeError(f\"module {__name__!r} has no attribute {name!r}\")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from .rendering import (
     CurveRenderBackend, CurveRenderCapabilities, CurveRenderDecision,
