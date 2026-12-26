@@ -204,3 +204,27 @@ H6, ориентир по двум прогонам (логика + подгот
 `join_tasks` принимает от 2 до 32 имён числовых переменных с ID задач через запятую и продолжает сценарий после завершения всех задач. `race_tasks` принимает тот же список и переменную для ID первой завершившейся задачи; оставшиеся задачи отменяются. Ожидание кооперативное и не блокирует тик.
 
 `start_background` отправляет зарегистрированную чистую функцию в ограниченный пул из двух рабочих потоков; `wait_background` ожидает готовности результата кооперативно. Встроенные функции `sum_squares` и `count_primes` демонстрируют вычисления вне игрового потока. Фоновые функции не должны читать или изменять объекты игры, переменные или графический контекст: результат передаётся обратно через `wait_background`. Потоки не дают гарантии ускорения CPU-bound Python-кода из-за GIL, но отделяют вычисление от синхронного вызова в игровом цикле.
+
+
+## TrueVV vector core integration
+
+The engine now includes the curve-preserving vector model under `fuse.vector_core`.
+Its CPU-side API retains authored line, quadratic and cubic Bezier commands,
+computes analytic path bounds, supports affine transforms, deterministic procedural
+assets, versioned JSON serialization, animation tracks, and signed-distance
+reference operations. The source package is ported from
+`violettaivk-armdp/Engine-TrueVV2D` at commit
+`b6a38f6ef5fcc82f3b9f7a1d4d60fe505ac5fdb9`.
+
+The OpenGL ES 3.0 / desktop 3.3 vector driver is available through
+`fuse.vector_core.opengl_driver.PyOpenGLVectorDriver`. It is deliberately separate
+from the existing quad/text renderer. `fuse.gfx.Renderer.draw_vector_batch(assets,
+batch, pan, zoom)` shares the active GL context and submits ordered vector instances.
+The batch renderer retains CPU asset recipes and supports explicit context-loss and
+context-restoration calls. Vector assets are not automatically substituted for
+existing world sprites; callers opt in by submitting a `VectorRenderBatch`.
+
+The native C++ extension is not required for CPU geometry. Optional native acceleration
+is not bundled, so the pure-Python distance implementation remains the portable path.
+The GLES driver requires an actual ES 3.0 context; Android device validation remains
+a separate acceptance step.
