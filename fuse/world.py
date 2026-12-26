@@ -5,13 +5,13 @@ class Instance:
     __slots__ = ("type", "x", "y", "w", "h", "vx", "vy", "angle", "alive", "vars",
                  "on_floor", "behavior_state", "initial_size", "text", "color", "shape", "image", "vector_asset_id", "behaviors", "fixed")
 
-    def __init__(self, type_name, spec, x, y, w=None, h=None):
+    def __init__(self, type_name, spec, x, y, w=None, h=None, angle=None):
         self.type, self.x, self.y = type_name, float(x), float(y)
         self.w = float(w or spec.get("w", 32))
         self.h = float(h or spec.get("h", 32))
         self.initial_size = (self.w, self.h)
         self.vx = self.vy = 0.0
-        self.angle = float(spec.get("angle", 0.0)) % 360.0
+        self.angle = float(spec.get("angle", 0.0) if angle is None else angle) % 360.0
         self.alive, self.on_floor = True, False
         self.behavior_state = {}
         self.vars = dict(spec.get("vars", {}))
