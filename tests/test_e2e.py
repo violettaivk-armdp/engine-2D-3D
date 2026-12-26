@@ -412,6 +412,8 @@ class E2E(unittest.TestCase):
 
         d.enter("tool.newscene", "ui_scene")
         self.assertIn("ui_scene", editor.model.scenes())
+        editor.side_scroll = 0
+        d.frame()
         d.place("Coin", 120, 120)
         self.assertTrue(any(item.get("scene") == "ui_scene" for item in editor.model.data["instances"]))
         d.click("insp.scene.delete")
