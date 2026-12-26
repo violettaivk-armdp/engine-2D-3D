@@ -191,6 +191,13 @@ class Game:
             self.tasks = {key: task for key, task in self.tasks.items()
                           if task["status"] == "running"}
 
+    def close(self):
+        for task_id in tuple(self.tasks):
+            self.cancel_task(task_id)
+        for job in self.background_jobs.values():
+            job.cancel()
+        self.background_jobs.clear()
+
     def save(self):
         self.saved_vars = dict(self.vars)
         if self.save_path:
