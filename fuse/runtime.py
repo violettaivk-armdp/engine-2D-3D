@@ -1,0 +1,288 @@
+"""Симуляция с фиксированным шагом и отрисовка мира."""
+import copy
+import hashlib
+import json
+import math
+import os
+import random
+
+from . import library  # noqa: F401 — регистрирует словарь правил
+from .behaviors import run_behavior
+from .compiler import compile_rules
+from .world import Grid, Instance
+
+DT = 1 / 60
+MAX_INSTANCES = 20000  # правило «создавать каждый тик» не должно повесить редактор
+MAX_WAITING = 2000
+MAX_CALL_DEPTH = 16
+
+
+class Game:
+    def __init__(self, project, input_, audio=None, seed=0, base_dir=".", scene="main", save_path=None):
+        self.input, self.audio, self.seed, self.base_dir = input_, audio, seed, base_dir
+        self.save_path, self.saved_vars = save_path, None
+        self.scene = scene
+        self.dt = DT
+        self.project = copy.deepcopy(project)
+        self.rules, self.errors = compile_rules(self.project)
+        self.reset()
+
+    def reset(self):
+        p = self.project
+        self.input.bind(p["input"], p["touch"])
+        self.rng = random.Random(self.seed)
+        self.vars = dict(p["variables"])
+        self.time = 0.0
+        self.restart_requested = False
+        self.runtime_errors = {}
+        self.load_scene(self.scene)
+
+    def load_scene(self, name):
+        """Объекты, таймеры и ожидания принадлежат сцене; переменные игры переживают переход."""
+        p = self.project
+        self.scene, self.next_scene = name, None
+        self.world = tuple(p.get("scenes", {}).get(name, {}).get("world", p["size"]))
+        self.objects = {type_name: [] for type_name in p["types"]}
+        for data in p["instances"]:
+            if data.get("scene", "main") == name:
+                self.spawn(data["type"], data["x"], data["y"], data.get("w"), data.get("h"))
+        self.frame = 0
+        self.fired, self.hit, self.timers, self.seen = {}, {}, {}, {}
+        self.signals, self.effect = [], ("none", 0.0)
+        self.waiting, self.taps, self.off, self.depth = [], [], set(), 0
+        self.camera = (0.0, 0.0)
+        self.follow()
+
+    def follow(self):
+        view_w, view_h = self.project["size"]
+        for items in self.objects.values():
+            for inst in items:
+                if "camera" in inst.behaviors:
+                    self.camera = (max(0.0, min(inst.x - view_w / 2, self.world[0] - view_w)),
+                                   max(0.0, min(inst.y - view_h / 2, self.world[1] - view_h)))
+                    return
+
+    def tap(self, x, y):
+        """Нажатие в координатах экрана игры (0..size)."""
+        self.taps.append((x, y))
+
+    def instance_at(self, type_name, x, y):
+        for inst in reversed(self.objects.get(type_name, ())):
+            wx, wy = (x, y) if inst.fixed else (x + self.camera[0], y + self.camera[1])
+            if inst.alive and abs(wx - inst.x) <= inst.w / 2 and abs(wy - inst.y) <= inst.h / 2:
+                return inst
+        return None
+
+    def later(self, seconds, fn, rule_id):
+        if len(self.waiting) < MAX_WAITING:
+            self.waiting.append((self.frame + max(1, round(min(seconds, 3600) / DT)), fn, rule_id))
+
+    def active(self, rule):
+        return rule.group not in self.off and rule.scene in (None, self.scene)
+
+    def call(self, name, sel, args):
+        if self.depth >= MAX_CALL_DEPTH:
+            raise RecursionError(f"функция «{name}» вызывает сама себя слишком глубоко")
+        self.depth += 1
+        try:
+            for rule in self.rules:
+                if rule.trigger == "function" and rule.arg == name and self.active(rule):
+                    self._run(rule, sel, args)
+        finally:
+            self.depth -= 1
+
+    def save(self):
+        self.saved_vars = dict(self.vars)
+        if self.save_path:
+            with open(self.save_path, "w", encoding="utf-8") as f:
+                json.dump(self.saved_vars, f, ensure_ascii=False)
+
+    def load(self):
+        data = self.saved_vars
+        if self.save_path:
+            try:
+                with open(self.save_path, encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                pass  # первый запуск: сохранения ещё нет
+        if isinstance(data, dict):
+            for name, value in data.items():
+                if name in self.vars and type(value) is type(self.vars[name]):
+                    self.vars[name] = value
+
+    def reload_logic(self, project):
+        """Горячая перезагрузка: новые правила и внешний вид, позиции и счёт остаются."""
+        self.project = copy.deepcopy(project)
+        self.rules, self.errors = compile_rules(self.project)
+        self.runtime_errors = {}
+        self.world = tuple(self.project.get("scenes", {}).get(self.scene, {}).get("world", self.project["size"]))
+        self.input.bind(self.project["input"], self.project["touch"])
+        for name, value in self.project["variables"].items():
+            if name not in self.vars or type(self.vars[name]) is not type(value):
+                self.vars[name] = value
+        self.objects = {n: self.objects.get(n, []) for n in self.project["types"]}
+        for name, items in self.objects.items():
+            spec = self.project["types"][name]
+            for inst in items:
+                inst.apply_look(spec)
+                for var, value in spec.get("vars", {}).items():
+                    inst.vars.setdefault(var, value)
+
+    def spawn(self, type_name, x, y, w=None, h=None):
+        if sum(map(len, self.objects.values())) >= MAX_INSTANCES:
+            return None
+        inst = Instance(type_name, self.project["types"][type_name], x, y, w, h)
+        self.objects[type_name].append(inst)
+        return inst
+
+    def live(self, sel, type_name):
+        return [i for i in sel.get(type_name, self.objects[type_name]) if i.alive]
+
+    def first(self, sel, type_name):
+        found = self.live(sel, type_name)
+        if found:
+            return found[0]
+        # Пустая выборка читается нулями, а не роняет кадр
+        return Instance(type_name, self.project["types"][type_name], 0, 0)
+
+    def pick(self, sel, type_name, test):
+        result = dict(sel)
+        result[type_name] = [i for i in self.live(sel, type_name) if test(i)]
+        return result
+
+    def pairs(self, test, sel, a_type, b_type):
+        """Каждая пара получает свою выборку: действие касается ровно этих двух."""
+        first, second = self.live(sel, a_type), self.live(sel, b_type)
+        grid = Grid(second) if len(first) * len(second) > 128 else None
+        for a in first:
+            for b in (grid.near(a) if grid else second):
+                if a.alive and b.alive and test(a, b):
+                    pair = dict(sel)
+                    pair[a_type], pair[b_type] = [a], [b]
+                    yield pair
+
+    def touching(self, test, sel, a, b_type):
+        return any(test(a, b) for b in self.live(sel, b_type))
+
+    def once(self, key):
+        previous = self.seen.get(key)
+        self.seen[key] = self.frame
+        return previous is None or previous < self.frame - 1
+
+    @staticmethod
+    def div(a, b):
+        return a / b if b else 0.0
+
+    @staticmethod
+    def floordiv(a, b):
+        return a // b if b else 0.0
+
+    @staticmethod
+    def mod(a, b):
+        return math.fmod(a, b) if b else 0.0
+
+    @staticmethod
+    def join(a, b):
+        return (a + b)[:2000]
+
+    def _guard(self, rule_id, fn, *args):
+        try:
+            fn(*args)
+        except Exception as err:  # ошибка расширения не должна закрывать редактор
+            self.runtime_errors[rule_id] = f"{type(err).__name__}: {err}"
+
+    def _run(self, rule, incoming, args=None):
+        self._guard(rule.id, rule.fn, self, incoming, args)
+        for name, items in self.objects.items():
+            if any(not i.alive for i in items):
+                self.objects[name] = [i for i in items if i.alive]
+
+    def step(self):
+        self.frame += 1
+        self.time += DT
+        solids = Grid([i for items in self.objects.values() for i in items if "solid" in i.behaviors])
+        for items in list(self.objects.values()):
+            for inst in items:
+                for name, props in inst.behaviors.items():
+                    run_behavior(self, name, inst, props, solids)
+        self.follow()
+        taps, self.taps = self.taps, []
+        for x, y in taps:
+            # Цели выбираются до правил: реакция первого не должна менять, что нажали
+            targets = [(r, self.instance_at(r.arg, x, y)) for r in self.rules
+                       if r.trigger == "tap" and self.active(r)]
+            for rule, inst in targets:
+                if inst and inst.alive:
+                    self._run(rule, {rule.arg: [inst]})
+        for rule in self.rules:
+            kind = rule.trigger
+            if not self.active(rule):
+                continue
+            if kind == "tick" or (kind == "start" and self.frame == 1):
+                self._run(rule, {})
+            elif kind == "pressed" and self.input.was_pressed(rule.arg):
+                self._run(rule, {})
+            elif kind == "every":
+                elapsed = self.timers.get(rule.id, 0.0) + DT
+                if elapsed >= rule.arg - 1e-9:
+                    elapsed = max(elapsed - rule.arg, 0.0) if rule.arg > 0 else 0.0
+                    self._run(rule, {})
+                self.timers[rule.id] = elapsed
+        due = [w for w in self.waiting if w[0] <= self.frame]
+        if due:
+            self.waiting = [w for w in self.waiting if w[0] > self.frame]
+            for _, fn, rule_id in due:
+                self._guard(rule_id, fn, self)
+        # Ограничение раундов разрывает цикл «сигнал A шлёт B, B шлёт A»
+        for _ in range(8):
+            if not self.signals:
+                break
+            queue, self.signals = self.signals, []
+            for name, sel in queue:
+                for rule in self.rules:
+                    if rule.trigger == "signal" and rule.arg == name and self.active(rule):
+                        self._run(rule, sel)
+        self.signals.clear()
+        self.input.end_step()
+        for name, items in self.objects.items():
+            if any(not i.alive for i in items):
+                self.objects[name] = [i for i in items if i.alive]
+        if self.restart_requested:
+            self.reset()
+        elif self.next_scene:
+            self.load_scene(self.next_scene)
+
+    def draw(self, renderer, rect):
+        world = self.project["size"]
+        self.follow()
+        name, strength = self.effect
+        if name != "none":
+            renderer.begin_offscreen(rect[2], rect[3])
+            renderer.view((0, 0, rect[2], rect[3]), world)
+        else:
+            renderer.view(rect, world)
+        draw_scene(renderer, self.project, (i for items in self.objects.values() for i in items),
+                   self.base_dir, self.camera)
+        if name != "none":
+            renderer.end_offscreen(rect, name, strength, self.time)
+
+    def state_hash(self):
+        state = [(i.type, round(i.x, 4), round(i.y, 4), sorted(i.vars.items()))
+                 for items in self.objects.values() for i in items]
+        return hashlib.sha256(repr((self.scene, state, sorted(self.vars.items()))).encode()).hexdigest()
+
+
+def draw_scene(renderer, project, instances, base_dir=".", camera=(0, 0), size=None):
+    """Общая для игры и редактора, чтобы сцена выглядела одинаково."""
+    width, height = size or project["size"]
+    renderer.box(0, 0, width, height, project["background"])
+    for i in instances:
+        x, y = (i.x, i.y) if i.fixed else (i.x - camera[0], i.y - camera[1])
+        if i.shape == "text":
+            renderer.text(i.text, x - i.w / 2, y - i.h / 2, int(max(i.h, 8)), i.color)
+            continue
+        texture = renderer.image(os.path.join(base_dir, i.image)) if i.image else None
+        if texture is not None:
+            renderer.quad(x, y, i.w, i.h, (255, 255, 255), 2.0, i.angle, texture)
+        else:
+            renderer.quad(x, y, i.w, i.h, i.color, 1.0 if i.shape == "circle" else 0.0, i.angle)

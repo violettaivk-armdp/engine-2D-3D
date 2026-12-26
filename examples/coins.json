@@ -1,0 +1,241 @@
+{
+ "format": 1,
+ "name": "игра",
+ "size": [
+  960,
+  540
+ ],
+ "background": [
+  24,
+  28,
+  40
+ ],
+ "input": {
+  "left": [
+   "left",
+   "a"
+  ],
+  "right": [
+   "right",
+   "d"
+  ],
+  "up": [
+   "up",
+   "w"
+  ],
+  "down": [
+   "down",
+   "s"
+  ],
+  "jump": [
+   "space",
+   "up",
+   "w"
+  ]
+ },
+ "touch": {
+  "left": [
+   0,
+   0.5,
+   0.2,
+   0.5
+  ],
+  "right": [
+   0.2,
+   0.5,
+   0.2,
+   0.5
+  ],
+  "jump": [
+   0.6,
+   0.5,
+   0.4,
+   0.5
+  ]
+ },
+ "variables": {
+  "score": 0.0
+ },
+ "types": {
+  "Player": {
+   "w": 32,
+   "h": 48.0,
+   "color": [
+    90,
+    170,
+    255
+   ],
+   "shape": "rect",
+   "behaviors": {
+    "platform": {}
+   },
+   "vars": {}
+  },
+  "Ground": {
+   "w": 960.0,
+   "h": 40.0,
+   "color": [
+    150,
+    150,
+    160
+   ],
+   "shape": "rect",
+   "behaviors": {
+    "solid": {}
+   },
+   "vars": {}
+  },
+  "Coin": {
+   "w": 24.0,
+   "h": 24.0,
+   "color": [
+    255,
+    205,
+    60
+   ],
+   "shape": "circle",
+   "behaviors": {},
+   "vars": {}
+  },
+  "Label": {
+   "w": 400.0,
+   "h": 36.0,
+   "color": [
+    90,
+    170,
+    255
+   ],
+   "shape": "text",
+   "behaviors": {},
+   "vars": {}
+  }
+ },
+ "instances": [
+  {
+   "type": "Player",
+   "x": 100,
+   "y": 476
+  },
+  {
+   "type": "Ground",
+   "x": 480,
+   "y": 520
+  },
+  {
+   "type": "Coin",
+   "x": 300,
+   "y": 484
+  },
+  {
+   "type": "Coin",
+   "x": 480,
+   "y": 400
+  },
+  {
+   "type": "Coin",
+   "x": 700,
+   "y": 484
+  },
+  {
+   "type": "Label",
+   "x": 240,
+   "y": 40
+  }
+ ],
+ "rules": [
+  {
+   "id": "r1",
+   "if": [
+    {
+     "op": "overlaps",
+     "args": [
+      "Player",
+      "Coin"
+     ]
+    }
+   ],
+   "do": [
+    {
+     "op": "destroy",
+     "args": [
+      "Coin"
+     ]
+    },
+    {
+     "op": "add_global",
+     "args": [
+      "score",
+      "1"
+     ]
+    },
+    {
+     "op": "play_sound",
+     "args": [
+      "880",
+      "80"
+     ]
+    }
+   ],
+   "else": [],
+   "sub": []
+  },
+  {
+   "id": "r2",
+   "if": [
+    {
+     "op": "check",
+     "args": [
+      "count(Coin) == 0"
+     ]
+    }
+   ],
+   "do": [
+    {
+     "op": "set_text",
+     "args": [
+      "Label",
+      "\"Победа! Очки: \" + str(score)"
+     ]
+    },
+    {
+     "op": "set_effect",
+     "args": [
+      "grayscale",
+      "1"
+     ]
+    }
+   ],
+   "else": [
+    {
+     "op": "set_text",
+     "args": [
+      "Label",
+      "\"Очки: \" + str(score)"
+     ]
+    }
+   ],
+   "sub": [
+    {
+     "id": "r3",
+     "if": [
+      {
+       "op": "once",
+       "args": []
+      }
+     ],
+     "do": [
+      {
+       "op": "play_sound",
+       "args": [
+        "1320",
+        "300"
+       ]
+      }
+     ],
+     "else": [],
+     "sub": []
+    }
+   ]
+  }
+ ]
+}

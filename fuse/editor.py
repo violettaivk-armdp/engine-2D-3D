@@ -1,0 +1,702 @@
+"""Визуальный редактор на том же рендерере, что и игра.
+
+Интерфейс immediate-mode: каждый кадр заново строится из модели, поэтому
+рассинхронизации виджетов и проекта не бывает.
+"""
+import copy
+import os
+
+import pygame
+
+from . import project as projects
+from .controls import Controls
+from .editor_model import EditorModel
+from .platform import letterbox
+from .registry import ACTIONS, BEHAVIORS, CONDITIONS, TRIGGERS
+from .runtime import Game, draw_scene
+from .ui import ACCENT, BAD, CARD, CHIP, DIM, GOOD, Flow, Screen, inside
+from .world import Instance
+
+PALETTE = ([90, 170, 255], [255, 205, 60], [110, 200, 110], [230, 90, 90], [170, 130, 240],
+           [150, 150, 160], [255, 255, 255])
+SHAPES = ("rect", "circle", "text")
+LIVE_FRAMES = 10
+HINTS = {"tool.type": "имя объекта", "tool.var": "имя=значение", "tool.newscene": "имя сцены",
+         "tool.function": "имя(урон, подпись:text)"}
+PROP_LABELS = {"speed": "скорость", "jump": "прыжок", "gravity": "гравитация", "bounce": "отскок"}
+
+
+def tidy(value):
+    return int(value) if isinstance(value, float) and value.is_integer() else value
+
+
+class Editor(Screen):
+    title = "редактор"
+
+    def __init__(self, app, path):
+        super().__init__(app)
+        self.path = path
+        exists = os.path.exists(path)
+        data = projects.load(path) if exists else projects.new_project()
+        self.saved = copy.deepcopy(data)
+        self.leave_armed = False
+        self.base_dir = os.path.dirname(os.path.abspath(path))
+        self.model = EditorModel(data)
+        self.model.listeners.append(self._on_change)
+        self.game = None
+        self.brush = self.selected_type = self.selected = None
+        self.scene = "main"
+        self.drag = None
+        self.input_state = None  # (id, текст, функция применения)
+        self.picker = None
+        self.scroll, self.side_scroll, self.picker_scroll = 0, 0, 0
+        self.content_height, self.side_height = 0, 0
+        self.tab = "rules"  # вкладка правой панели на телефоне
+        self.scene_area, self.panel, self.side = (0, 40, 720, 405), (724, 40, 556, 680), (0, 450, 720, 270)
+        self.controls = Controls()
+
+    def _on_change(self, data):
+        if self.game:
+            self.game.reload_logic(data)
+
+    def toggle_play(self):
+        if self.game:
+            self.game = None
+        else:
+            # Играем с той сцены, которую редактируем: уровень проверяется без прохождения меню
+            self.game = Game(self.model.data, self.window.input, self.window.audio,
+                             base_dir=self.base_dir, scene=self.scene, save_path=self.path + ".save")
+        self.selected = self.drag = self.picker = self.input_state = None
+        self.keyboard(False)
+
+    def keyboard(self, show):
+        if self.touch:
+            (pygame.key.start_text_input if show else pygame.key.stop_text_input)()
+
+    def history(self, step):
+        step()
+        self.selected = self.drag = None
+
+    def save(self):
+        projects.save(self.path, self.model.data)
+        self.saved = copy.deepcopy(self.model.data)
+        self.message = "Сохранено"
+
+    def back(self):
+        # «Назад» сначала закрывает самое верхнее: ввод, список, игру
+        if self.input_state:
+            self.input_state = None
+            self.keyboard(False)
+        elif self.picker:
+            self.picker = None
+        elif self.game:
+            self.toggle_play()
+        else:
+            return False
+        return True
+
+    def may_leave(self):
+        """Первая попытка уйти с несохранённым только предупреждает."""
+        self.commit()
+        if self.leave_armed or self.model.data == self.saved:
+            return True
+        self.leave_armed = True
+        self.message = "Не сохранено! Повторите, чтобы выйти без сохранения"
+        return False
+
+    def step(self):
+        if self.game:
+            self.game.step()
+        else:
+            self.window.input.end_step()
+
+    def safely(self, fn, *args):
+        try:
+            fn(*args)
+            self.message = ""
+        except (projects.ProjectError, KeyError, ValueError) as err:
+            self.message = str(err)
+
+    def edit_text(self, key, value, apply):
+        self.input_state = (key, str(value), apply)
+        self.keyboard(True)
+
+    def commit(self):
+        if self.input_state:
+            _, text, apply = self.input_state
+            self.input_state = None
+            self.keyboard(False)
+            self.safely(apply, text)
+
+    # --- ввод -------------------------------------------------------------
+    def scene_rect(self):
+        pw, ph = self.view_size()
+        ax, ay, aw, ah = self.scene_area
+        k = min(aw / pw, ah / ph)
+        return ax + (aw - pw * k) / 2, ay + (ah - ph * k) / 2, pw * k, ph * k
+
+    def view_size(self):
+        """Редактор показывает весь мир сцены, игра — только экран камеры."""
+        return self.model.data["size"] if self.game else self.model.world(self.scene)
+
+    def to_world(self, ui_pos):
+        x, y, w, _ = self.scene_rect()
+        k = self.view_size()[0] / w
+        return (ui_pos[0] - x) * k, (ui_pos[1] - y) * k
+
+    def instance_at(self, pos, slack=0):
+        for index in range(len(self.model.data["instances"]) - 1, -1, -1):
+            d = self.model.data["instances"][index]
+            if d.get("scene", "main") != self.scene:
+                continue
+            spec = self.model.data["types"][d["type"]]
+            i = Instance(d["type"], spec, d["x"], d["y"], d.get("w"), d.get("h"))
+            if abs(pos[0] - i.x) <= max(i.w / 2, slack) and abs(pos[1] - i.y) <= max(i.h / 2, slack):
+                return index
+        return None
+
+    def find(self, pos):
+        # Маленький объект под пальцем: зона захвата не меньше 40 единиц экрана
+        slack = 20 * self.view_size()[0] / self.scene_rect()[2] if self.touch else 0
+        world = self.to_world(pos)
+        exact = self.instance_at(world)
+        return exact if exact is not None or not slack else self.instance_at(world, slack)
+
+    def on_scene(self, key, pos):
+        return key is None and not self.game and not self.picker and inside(self.scene_rect(), pos)
+
+    def on_touch_down(self, pos):
+        if not self.game or self.picker or self.input_state:
+            return
+        if self.touch:
+            self.controls.tap(self.game, (pos[0] * self.k, pos[1] * self.k))
+        elif inside(self.scene_rect(), pos):
+            x, y = self.to_world(pos)
+            self.game.tap(x, y)
+
+    def on_press(self, key, pos, button):
+        # Любое другое действие отменяет подтверждение; повтор «Меню» — это и есть согласие
+        if key != "tool.menu":
+            self.leave_armed = False
+        if button == 1 and self.on_scene(key, pos):
+            found = self.find(pos)
+            if found is not None:
+                d = self.model.data["instances"][found]
+                world = self.to_world(pos)
+                self.drag = [found, world[0] - d["x"], world[1] - d["y"], True]
+                return True
+        return False
+
+    def on_drag(self, pos):
+        if not self.drag or not self.pointer["moved"]:
+            return
+        x, y = self.to_world(pos)
+        index, dx, dy, first = self.drag
+        new = (round((x - dx) / 4) * 4, round((y - dy) / 4) * 4)
+        d = self.model.data["instances"][index]
+        self.selected, self.selected_type = index, d["type"]
+        if new != (d["x"], d["y"]):
+            # Всё перетаскивание — один шаг отмены
+            self.model.move_instance(index, *new, record=first)
+            self.drag[3] = False
+
+    def on_release(self):
+        self.drag = None
+
+    def cancel(self):
+        super().cancel()
+        self.drag = None
+
+    def on_tap(self, key, pos, button):
+        hit = self.areas.get(key)
+        # Кнопки строки ввода сами решают, что делать с набранным
+        if not (key or "").startswith("input."):
+            self.commit()
+        if hit:
+            hit[1]()
+        elif self.picker:
+            self.picker = None
+        elif self.on_scene(key, pos):
+            self.scene_click(pos, button)
+
+    def scene_click(self, pos, button):
+        found = self.find(pos)
+        if button == 3:
+            if found is not None:
+                self.model.delete_instance(found)
+                self.selected = None
+        elif found is not None:
+            self.selected, self.selected_type = found, self.model.data["instances"][found]["type"]
+        elif self.brush in self.model.data["types"]:
+            x, y = self.to_world(pos)
+            self.model.add_instance(self.brush, round(x / 4) * 4, round(y / 4) * 4, self.scene)
+
+    def delete_selected(self):
+        if self.selected is not None:
+            self.model.delete_instance(self.selected)
+            self.selected = None
+
+    def handle(self, e):
+        if e.type == pygame.TEXTINPUT and self.input_state:
+            key, text, apply = self.input_state
+            self.input_state = (key, text + e.text, apply)
+        elif e.type == pygame.KEYDOWN:
+            self.leave_armed = False
+            self.key(e)
+        else:
+            super().handle(e)
+
+    def key(self, e):
+        if self.input_state:
+            key, text, apply = self.input_state
+            if e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.commit()
+            elif e.key == pygame.K_BACKSPACE:
+                text = "" if e.mod & pygame.KMOD_CTRL else text[:-1]
+                self.input_state = (key, text, apply)
+            return
+        if e.mod & pygame.KMOD_CTRL:
+            if e.key == pygame.K_z:
+                self.history(self.model.undo)
+            elif e.key == pygame.K_y:
+                self.history(self.model.redo)
+            elif e.key == pygame.K_s:
+                self.save()
+        elif e.key == pygame.K_F5:
+            self.toggle_play()
+        elif e.key == pygame.K_DELETE and self.selected is not None and not self.game:
+            self.model.delete_instance(self.selected)
+            self.selected = None
+
+    # --- виджеты ----------------------------------------------------------
+    def field_label(self, key, value):
+        editing = self.input_state and self.input_state[0] == key
+        label = self.input_state[1] + "|" if editing else str(tidy(value))
+        limit = 18 if self.touch else 30
+        if len(label) > limit:
+            label = "…" + label[1 - limit:]
+        return label or " "
+
+    def field(self, key, value, x, y, apply, clip=None, label=None):
+        value = tidy(value)
+        editing = self.input_state and self.input_state[0] == key
+        return self.button(key, label or self.field_label(key, value), x, y,
+                           lambda: self.edit_text(key, value, apply),
+                           ACCENT if editing else (16, 18, 26), clip)
+
+    def put(self, flow, key, label, fn, color=CHIP, clip=None):
+        """Кнопка в потоке с переносом строк."""
+        self.button(key, label, *flow.place(self.button_width(label)), fn, color, clip)
+
+    def arg_widget(self, key, kind, value, args, flow, setter):
+        choices = self.model.choices(kind, args)
+        if choices is None:
+            x, y = flow.place(self.button_width(self.field_label(key, value)))
+            self.field(key, value, x, y, setter, self.panel)
+            return
+
+        def cycle():
+            if choices:
+                index = choices.index(value) + 1 if value in choices else 0
+                setter(choices[index % len(choices)])
+        self.put(flow, key, str(value) or "?", cycle, (70, 64, 110), self.panel)
+
+    # --- панель правил ----------------------------------------------------
+    def open_picker(self, title, table, choose):
+        self.picker = (title, [(op, s.label) for op, s in table.items()], choose)
+        self.picker_scroll = 0
+
+    def rule_menu(self, rid):
+        """Действия над правилом целиком — по нажатию на его номер, как контекстное меню."""
+        m = self.model
+        actions = {
+            "up": ("Выше", lambda: m.move_rule(rid, -1)),
+            "down": ("Ниже", lambda: m.move_rule(rid, 1)),
+            "copy": ("Копировать", lambda: m.duplicate_rule(rid)),
+            "group": ("Задать группу", lambda: self.edit_text(
+                f"rule.{rid}.group", m.find_rule(rid)[0].get("group", ""),
+                lambda v: m.set_rule_key(rid, "group", v))),
+        }
+        self.picker = ("Правило " + rid, [(k, v[0]) for k, v in actions.items()], lambda k: actions[k][1]())
+        self.picker_scroll = 0
+
+    def is_live(self, marks, key):
+        return bool(self.game) and self.game.frame - marks.get(key, -999) < LIVE_FRAMES
+
+    def text_at(self, text, x, y, color=DIM):
+        """Подпись, выровненная по середине строки кнопок."""
+        self.r.text(text, x, y + (self.bh - self.font * 0.68) / 2, self.font, color)
+
+    def draw_item(self, rule, section, index, item, x, y):
+        rid, m = rule["id"], self.model
+        table = CONDITIONS if section == "if" else ACTIONS
+        spec = table.get(item["op"])
+        key = f"rule.{rid}.{section}.{index}"
+        right = self.panel[0] + self.panel[2] - 6
+        indent = 60 if self.touch else 52
+        flow = Flow(x + indent, y, right, self.row)
+        self.put(flow, key + ".del", "×", lambda: m.remove_item(rid, section, index), (60, 40, 48), self.panel)
+        label = spec.label if spec else item["op"]
+        if section == "if":
+            if item.get("not"):
+                label = "НЕ " + label
+            color = GOOD if self.is_live(self.game.hit if self.game else {}, f"{rid}.{index}") else CARD
+            self.put(flow, key + ".not", label, lambda: m.toggle_not(rid, index), color, self.panel)
+        else:
+            self.put(flow, key + ".op", label, lambda: None, CARD, self.panel)
+        for a, ((_, kind), value) in enumerate(zip(m.params(spec, item["args"]) if spec else (), item["args"])):
+            self.arg_widget(f"{key}.a{a}", kind, value, item["args"], flow,
+                            lambda v, a=a: m.set_arg(rid, section, index, a, v))
+        return flow.y + self.row
+
+    def draw_rule(self, rule, depth, y):
+        rid, m = rule["id"], self.model
+        x = self.panel[0] + 8 + depth * (10 if self.touch else 20)
+        right = self.panel[0] + self.panel[2] - 6
+        live = self.is_live(self.game.fired if self.game else {}, rid)
+        self.r.box(x, y, 6, self.bh, (90, 230, 130) if live else DIM)
+        delete_width = self.button_width("×")
+        flow = Flow(x + 12, y, right - delete_width - 4, self.row)
+        self.put(flow, f"rule.{rid}.title", rid, lambda: self.rule_menu(rid), CARD, self.panel)
+        key = f"rule.{rid}.group"
+        if rule.get("group") or (self.input_state and self.input_state[0] == key):
+            editing = self.input_state and self.input_state[0] == key
+            label = self.field_label(key, rule.get("group", "")) if editing else "гр. " + rule["group"]
+            x_, y_ = flow.place(self.button_width(label))
+            self.field(key, rule.get("group", ""), x_, y_, lambda v: m.set_rule_key(rid, "group", v),
+                       self.panel, label)
+        if depth == 0 and len(m.scenes()) > 1:
+            options = [""] + m.scenes()
+            current = rule.get("scene", "")
+            following = options[(options.index(current) + 1) % len(options)] if current in options else ""
+            self.put(flow, f"rule.{rid}.scene", "сцена: " + (current or "все"),
+                     lambda: m.set_rule_key(rid, "scene", following), CHIP, self.panel)
+        when = rule.get("when") or {"op": "tick", "args": []}
+        if depth == 0:
+            self.put(flow, f"rule.{rid}.trigger",
+                     "когда: " + getattr(TRIGGERS.get(when["op"]), "label", when["op"]),
+                     lambda: self.open_picker("Триггер", TRIGGERS, lambda op: m.set_trigger(rid, op)),
+                     ACCENT, self.panel)
+            for a, ((_, kind), value) in enumerate(zip(getattr(TRIGGERS.get(when["op"]), "params", ()), when["args"])):
+                self.arg_widget(f"rule.{rid}.when.0.a{a}", kind, value, when["args"], flow,
+                                lambda v, a=a: m.set_arg(rid, "when", 0, a, v))
+            if when["op"] == "function" and when["args"]:
+                params = m.data.get("functions", {}).get(when["args"][0], {"params": []})["params"]
+                if params:
+                    text = "(" + ", ".join(p for p, _ in params) + ")"
+                    x_, y_ = flow.place(self.r.text_width(text, self.font) + 6)
+                    self.text_at(text, x_, y_)
+        self.button(f"rule.{rid}.del", "×", right - delete_width, y,
+                    lambda: m.remove_rule(rid), BAD, self.panel)
+        y = flow.y + self.row
+        for section, title, table, word in (("if", "если", CONDITIONS, "условие"),
+                                            ("do", "то", ACTIONS, "действие"),
+                                            ("else", "иначе", ACTIONS, "иначе")):
+            self.text_at(title, x + 8, y)
+            for index, item in enumerate(rule.get(section, [])):
+                y = self.draw_item(rule, section, index, item, x, y)
+            flow = Flow(x + (64 if self.touch else 74), y, right, self.row)
+            self.put(flow, f"rule.{rid}.add_{section}", "+ " + word,
+                     lambda t=table, s=section, w=word: self.open_picker(
+                         w, t, lambda op: m.add_item(rid, s, op)), CARD, self.panel)
+            if section == "else":
+                self.put(flow, f"rule.{rid}.add_sub", "+ вложенное", lambda: m.add_rule(rid), CARD, self.panel)
+            y = flow.y + self.row
+        errors = [e.message for e in m.errors if e.rule_id == rid]
+        if self.game and rid in self.game.runtime_errors:
+            errors.append(self.game.runtime_errors[rid])
+        for text in errors:
+            self.r.text(self.fit(text, right - x - 8, self.font), x + 8, y + 2, self.font, (255, 120, 120))
+            y += 22
+        for sub in rule.get("sub", []):
+            y = self.draw_rule(sub, depth + 1, y)
+        return y + 8
+
+    def draw_panel(self):
+        self.r.clip(self.to_pixels(self.panel))
+        start = self.panel[1] + 4 - self.scroll
+        y = start
+        for rule in self.model.data["rules"]:
+            y = self.draw_rule(rule, 0, y)
+        if not self.model.data["rules"]:
+            self.text_at("Правил пока нет: «+ Правило»", self.panel[0] + 8, y)
+        self.content_height = y - start + 40
+        self.region(self.panel, "scroll", self.content_height)
+        self.r.clip()
+
+    # --- остальной интерфейс ---------------------------------------------
+    def toolbar(self):
+        """Рисует панель инструментов и возвращает её высоту: кнопки переносятся по ширине."""
+        m, touch = self.model, self.touch
+        step = self.bh + 6
+        flow = Flow(6, 6 if touch else 8, self.W - 6, step)
+        items = (("menu", "Меню", self.app.leave_to_menu, CHIP),
+                 ("play", "Стоп" if self.game else "Играть" if touch else "Играть (F5)", self.toggle_play,
+                  BAD if self.game else GOOD),
+                 ("save", "Сохранить", self.save, CHIP),
+                 ("undo", "Отмена" if touch else "Отменить", lambda: self.history(m.undo), CHIP),
+                 ("redo", "Повтор" if touch else "Повторить", lambda: self.history(m.redo), CHIP),
+                 ("rule", "+ Правило", self.add_rule, ACCENT),
+                 ("scene", "Сцена: " + self.scene, self.next_scene, CHIP))
+        fields = (("type", "+ объект", m.add_type), ("var", "+ переменная", m.add_variable),
+                  ("function", "+ функция", m.add_function), ("newscene", "+ сцена", self.add_scene))
+        if touch:
+            # Одна строка вместо двух: всё «добавить» собрано в один список, сцене больше места
+            items = items[:-2] + (items[-1], ("add", "+ Добавить", self.add_menu, ACCENT))
+            fields = ()
+        widths = [self.button_width(label) for _, label, _, _ in items] + [
+            self.button_width(label) for _, label, _ in fields]
+        places = [flow.place(width) for width in widths]
+        height = flow.y + self.bh + (6 if touch else 8)
+        self.r.box(0, 0, self.W, height, CARD)
+        for (x, y), (key, label, fn, color) in zip(places, items):
+            self.button("tool." + key, label, x, y, fn, color)
+        for (x, y), (key, label, apply) in zip(places[len(items):], fields):
+            self.field("tool." + key, "", x, y, apply, label=label)
+        return height
+
+    def add_menu(self):
+        m = self.model
+        inputs = {"type": ("Объект", m.add_type), "var": ("Переменную (имя=значение)", m.add_variable),
+                  "function": ("Функцию: имя(параметры)", m.add_function),
+                  "newscene": ("Сцену", self.add_scene)}
+
+        def choose(key):
+            if key == "rule":
+                self.add_rule()
+            else:
+                self.edit_text("tool." + key, "", inputs[key][1])
+        self.picker = ("Добавить", [("rule", "Правило")] + [(k, v[0]) for k, v in inputs.items()], choose)
+        self.picker_scroll = 0
+
+    def next_scene(self):
+        if self.game:
+            return
+        names = self.model.scenes()
+        self.scene = names[(names.index(self.scene) + 1) % len(names)]
+        self.selected = None
+
+    def add_scene(self, name):
+        self.model.add_scene(name)
+        self.scene, self.selected = name.strip(), None
+
+    def add_rule(self):
+        self.model.add_rule()
+        self.tab = "rules"
+
+    def choose_type(self, name):
+        self.brush = None if self.brush == name else name
+        self.selected_type, self.selected = name, None
+
+    def draw_inspector(self):
+        m, data, side = self.model, self.model.data, self.side
+        self.r.clip(self.to_pixels(side))
+        x0, right = side[0] + 8, side[0] + side[2] - 6
+        start = side[1] + 6 - self.side_scroll
+        flow = Flow(x0, start, right, self.row)
+        for name in data["types"]:
+            self.put(flow, f"type.{name}", name, lambda n=name: self.choose_type(n),
+                     ACCENT if self.brush == name else CHIP, side)
+        if not data["types"]:
+            self.text_at("Добавьте объект кнопкой «+ объект»", x0, flow.y)
+        flow.newline()
+        t = self.selected_type
+        if t in data["types"]:
+            spec = data["types"][t]
+            for key in ("w", "h"):
+                width = self.button_width(self.field_label(f"insp.{key}", spec[key]))
+                x, y = flow.place(width + 18)
+                self.text_at(key, x, y)
+                self.field(f"insp.{key}", spec[key], x + 16, y,
+                           lambda v, k=key: m.set_type(t, k, min(max(float(v), 1.0), 10000.0)), side)
+            next_color = PALETTE[(PALETTE.index(spec["color"]) + 1) % len(PALETTE)
+                                 if spec["color"] in PALETTE else 0]
+            self.put(flow, "insp.color", "цвет", lambda: m.set_type(t, "color", next_color),
+                     tuple(spec["color"]), side)
+            shape = SHAPES[(SHAPES.index(spec["shape"]) + 1) % len(SHAPES)]
+            self.put(flow, "insp.shape", spec["shape"], lambda: m.set_type(t, "shape", shape), CHIP, side)
+            flow.newline()
+            for name, (label, _, _) in BEHAVIORS.items():
+                self.put(flow, f"insp.beh.{name}", label, lambda n=name: m.toggle_behavior(t, n),
+                         GOOD if name in spec["behaviors"] else CHIP, side)
+            self.put(flow, "insp.fixed", "На экране (интерфейс)",
+                     lambda: m.set_type(t, "fixed", not spec.get("fixed")),
+                     GOOD if spec.get("fixed") else CHIP, side)
+            flow.newline()
+            for name, props in spec["behaviors"].items():
+                for prop, default in BEHAVIORS[name][1].items():
+                    key, value = f"insp.prop.{name}.{prop}", props.get(prop, default)
+                    label = PROP_LABELS.get(prop, prop)
+                    width = self.r.text_width(label, self.font) + 6
+                    x, y = flow.place(width + self.button_width(self.field_label(key, value)))
+                    self.text_at(label, x, y)
+                    self.field(key, value, x + width, y,
+                               lambda v, n=name, p=prop: m.set_behavior_prop(t, n, p, v), side)
+            if spec["shape"] == "text":
+                label = self.field_label("insp.text", spec.get("text", "") or "текст…")
+                x, y = flow.place(self.button_width(label))
+                self.field("insp.text", spec.get("text", ""), x, y,
+                           lambda v: m.set_type(t, "text", v), side, label)
+            flow.newline()
+            label = "переменные объекта:"
+            x, y = flow.place(self.r.text_width(label, self.font) + 6)
+            self.text_at(label, x, y)
+            for var, value in spec["vars"].items():
+                self.put(flow, f"insp.var.{var}", f"{var}={tidy(value)}", lambda: None, CARD, side)
+            x, y = flow.place(self.button_width(self.field_label("insp.newvar", "+")))
+            self.field("insp.newvar", "", x, y, lambda v: m.add_type_var(t, v), side,
+                       None if self.input_state and self.input_state[0] == "insp.newvar" else "+")
+            flow.newline()
+        if not self.game:
+            x, y = flow.place(self.r.text_width("мир сцены", self.font) + 6)
+            self.text_at("мир сцены", x, y)
+            for axis, key in enumerate(("insp.world.w", "insp.world.h")):
+                value = m.world(self.scene)[axis]
+                x, y = flow.place(self.button_width(self.field_label(key, value)))
+                self.field(key, value, x, y, lambda v, a=axis: m.set_world(self.scene, a, v), side)
+            flow.newline()
+        values = self.game.vars if self.game else data["variables"]
+        text = "   ".join(f"{k} = {tidy(v)}" for k, v in values.items())
+        self.r.text(self.fit(text, right - x0, 20), x0, flow.y + 4, 20, DIM)
+        self.side_height = flow.y + 30 - start
+        self.region(side, "side_scroll", self.side_height)
+        self.r.clip()
+
+    def draw(self):
+        self.layout()
+        if self.scene not in self.model.scenes():
+            self.scene = "main"  # отмена могла убрать текущую сцену
+        if self.game and self.touch:
+            self.draw_playing()
+            return
+        self.begin_ui()
+        top = self.toolbar()
+        W, H = self.W, self.H
+        if not self.touch:
+            left = round(W * 0.5625)
+            scene_h = min(left * 9 / 16, (H - top) * 0.62)
+            self.scene_area = (0, top, left, scene_h)
+            self.side = (0, top + scene_h + 5, left, H - top - scene_h - 5)
+            self.panel = (left + 4, top, W - left - 4, H - top)
+            self.draw_panel()
+            self.draw_inspector()
+        else:
+            pw, ph = self.view_size()
+            if W >= H:
+                # Сцена занимает столько ширины, сколько позволяет высота, но панели остаётся место
+                left = min(max((H - top) * pw / ph, W * 0.45), W - 330)
+                self.scene_area = (0, top, left, H - top)
+                px, py, width = left + 4, top, W - left - 4
+            else:
+                scene_h = min(W * ph / pw, (H - top) * 0.45)
+                self.scene_area = (0, top, W, scene_h)
+                px, py, width = 0, top + scene_h + 4, W
+            x = px + 6
+            for tab, label in (("rules", "Правила"), ("object", "Объекты")):
+                x += self.button("tab." + tab, label, x, py + 4, lambda t=tab: setattr(self, "tab", t),
+                                 ACCENT if self.tab == tab else CHIP)
+            rest = (px, py + self.row + 4, width, H - py - self.row - 4)
+            if self.tab == "rules":
+                self.panel = rest
+                self.draw_panel()
+            else:
+                self.side = rest
+                self.draw_inspector()
+        rect = self.to_pixels(self.scene_rect())
+        if self.game:
+            self.game.draw(self.r, rect)
+        else:
+            self.draw_edit_scene(rect)
+        self.ui_view()
+        self.draw_overlay()
+        self.draw_picker()
+        self.draw_input_bar()
+        self.r.flush()
+
+    def draw_playing(self):
+        """На телефоне игра занимает весь экран: редактор в это время не нужен."""
+        self.areas, self.regions = {}, []
+        self.controls.draw(self, self.game)
+        self.ui_view()
+        self.button("tool.play", "Стоп", self.W - self.button_width("Стоп") - 8, 8, self.toggle_play, BAD)
+        self.r.flush()
+
+    def draw_overlay(self):
+        x, y, w, h = self.scene_area
+        if self.selected is not None and self.touch and not self.game:
+            self.button("scene.delete", "Удалить", x + 6, y + h - self.bh - 6, self.delete_selected, BAD)
+        if self.message:
+            text = self.fit(self.message, w - 12, self.font)
+            self.r.box(x, y, self.r.text_width(text, self.font) + 12, 24, (0, 0, 0, 190))
+            self.r.text(text, x + 6, y + 5, self.font, (255, 170, 90))
+
+    def draw_edit_scene(self, rect):
+        data = self.model.data
+        world = self.model.world(self.scene)
+        self.r.view(rect, world)
+        # Индексы совпадают с data["instances"]: чужие сцены заменены на None
+        everything = [Instance(d["type"], data["types"][d["type"]], d["x"], d["y"], d.get("w"), d.get("h"))
+                      if d.get("scene", "main") == self.scene else None for d in data["instances"]]
+        items = [i for i in everything if i]
+        for item in items:
+            if item.shape == "text" and not item.text:
+                item.text = item.type
+        draw_scene(self.r, data, items, self.base_dir, size=world)
+        if self.selected is not None and self.selected < len(everything) and everything[self.selected]:
+            i = everything[self.selected]
+            self.r.quad(i.x, i.y, i.w + 8, i.h + 8, (255, 255, 255, 60))
+
+    def draw_picker(self):
+        if not self.picker:
+            return
+        title, items, choose = self.picker
+        self.areas, self.regions = {}, []  # модальность: под списком ничего не нажимается
+        self.r.box(0, 0, self.W, self.H, (0, 0, 0, 170))
+        width = min(800, self.W - 12)
+        columns = 2 if width >= 520 else 1
+        row = self.bh + 8
+        content = -(-len(items) // columns) * row
+        head = self.row + 12
+        height = min(content + head + 8, self.H - 12)
+        left, top = (self.W - width) / 2, (self.H - height) / 2
+        self.r.box(left, top, width, height, CARD)
+        self.r.text(title, left + 12, top + 16, 26)
+        self.button("pick.close", "Закрыть", left + width - self.button_width("Закрыть") - 6, top + 6,
+                    lambda: setattr(self, "picker", None), BAD)
+        area = (left, top + head, width, height - head - 4)
+        self.region(area, "picker_scroll", content)
+        self.r.clip(self.to_pixels(area))
+        for index, (op, label) in enumerate(items):
+            def pick(o=op):
+                self.picker = None
+                self.safely(choose, o)
+            y = area[1] + (index // columns) * row - self.picker_scroll
+            if area[1] - row < y < area[1] + area[3]:
+                self.button(f"pick.{op}", label, left + 12 + (index % columns) * width / columns, y, pick, clip=area)
+        self.r.clip()
+
+    def draw_input_bar(self):
+        """Строка ввода сверху: экранная клавиатура закрывает нижнюю половину вместе с полем."""
+        if not self.touch or not self.input_state:
+            return
+        key, text, apply = self.input_state
+
+        def set_text(value):
+            self.input_state = (key, value, apply)
+
+        def close():
+            self.input_state = None
+            self.keyboard(False)
+        self.r.box(0, 0, self.W, self.row * 2 + 8, (8, 9, 14))
+        shown = text + "|"
+        while self.r.text_width(shown, 24) > self.W - 24 and len(shown) > 1:
+            shown = shown[1:]
+        self.r.text(shown, 12, 4 + (self.bh - 16) / 2, 24)
+        hint = HINTS.get(key)
+        if hint and not text:
+            self.r.text(hint, 28, 4 + (self.bh - 15) / 2, 22, DIM)
+        flow = Flow(8, self.row + 4, self.W - 8, self.row)
+        self.put(flow, "input.erase", "Стереть", lambda: set_text(text[:-1]))
+        self.put(flow, "input.clear", "Очистить", lambda: set_text(""))
+        self.put(flow, "input.cancel", "Отмена", close, BAD)
+        self.put(flow, "input.ok", "Готово", self.commit, GOOD)

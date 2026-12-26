@@ -1,0 +1,509 @@
+{
+ "format": 1,
+ "name": "quest",
+ "size": [
+  960,
+  540
+ ],
+ "background": [
+  24,
+  28,
+  40
+ ],
+ "input": {
+  "left": [
+   "left",
+   "a"
+  ],
+  "right": [
+   "right",
+   "d"
+  ],
+  "up": [
+   "up",
+   "w"
+  ],
+  "down": [
+   "down",
+   "s"
+  ],
+  "jump": [
+   "space",
+   "up",
+   "w"
+  ]
+ },
+ "touch": {
+  "left": [
+   0,
+   0.5,
+   0.2,
+   0.5
+  ],
+  "right": [
+   0.2,
+   0.5,
+   0.2,
+   0.5
+  ],
+  "jump": [
+   0.6,
+   0.5,
+   0.4,
+   0.5
+  ]
+ },
+ "variables": {
+  "score": 0.0,
+  "best": 0.0
+ },
+ "types": {
+  "Title": {
+   "w": 420,
+   "h": 90,
+   "color": [
+    90,
+    170,
+    255
+   ],
+   "shape": "text",
+   "behaviors": {},
+   "vars": {},
+   "text": "Сбор монет",
+   "fixed": true
+  },
+  "Play": {
+   "w": 300,
+   "h": 70,
+   "color": [
+    110,
+    200,
+    110
+   ],
+   "shape": "text",
+   "behaviors": {},
+   "vars": {},
+   "text": "[ Играть ]",
+   "fixed": true
+  },
+  "Record": {
+   "w": 300,
+   "h": 40,
+   "color": [
+    230,
+    232,
+    238
+   ],
+   "shape": "text",
+   "behaviors": {},
+   "vars": {},
+   "fixed": true
+  },
+  "Hud": {
+   "w": 300,
+   "h": 40,
+   "color": [
+    230,
+    232,
+    238
+   ],
+   "shape": "text",
+   "behaviors": {},
+   "vars": {},
+   "fixed": true
+  },
+  "Banner": {
+   "w": 420,
+   "h": 60,
+   "color": [
+    255,
+    205,
+    60
+   ],
+   "shape": "text",
+   "behaviors": {},
+   "vars": {},
+   "fixed": true
+  },
+  "Player": {
+   "w": 32,
+   "h": 48,
+   "color": [
+    90,
+    170,
+    255
+   ],
+   "shape": "rect",
+   "behaviors": {
+    "platform": {},
+    "camera": {},
+    "bounded": {}
+   },
+   "vars": {}
+  },
+  "Ground": {
+   "w": 2400,
+   "h": 40,
+   "color": [
+    150,
+    150,
+    160
+   ],
+   "shape": "rect",
+   "behaviors": {
+    "solid": {}
+   },
+   "vars": {}
+  },
+  "Coin": {
+   "w": 24,
+   "h": 24,
+   "color": [
+    255,
+    205,
+    60
+   ],
+   "shape": "circle",
+   "behaviors": {},
+   "vars": {}
+  },
+  "Door": {
+   "w": 44,
+   "h": 70,
+   "color": [
+    170,
+    130,
+    240
+   ],
+   "shape": "rect",
+   "behaviors": {},
+   "vars": {}
+  }
+ },
+ "instances": [
+  {
+   "type": "Title",
+   "x": 480,
+   "y": 120
+  },
+  {
+   "type": "Play",
+   "x": 480,
+   "y": 300
+  },
+  {
+   "type": "Record",
+   "x": 480,
+   "y": 420
+  },
+  {
+   "type": "Player",
+   "x": 100,
+   "y": 476,
+   "scene": "level"
+  },
+  {
+   "type": "Ground",
+   "x": 1200,
+   "y": 520,
+   "scene": "level"
+  },
+  {
+   "type": "Hud",
+   "x": 170,
+   "y": 36,
+   "scene": "level"
+  },
+  {
+   "type": "Banner",
+   "x": 480,
+   "y": 160,
+   "scene": "level"
+  },
+  {
+   "type": "Door",
+   "x": 2300,
+   "y": 465,
+   "scene": "level"
+  },
+  {
+   "type": "Coin",
+   "x": 420,
+   "y": 484,
+   "scene": "level"
+  },
+  {
+   "type": "Coin",
+   "x": 800,
+   "y": 420,
+   "scene": "level"
+  },
+  {
+   "type": "Coin",
+   "x": 1200,
+   "y": 484,
+   "scene": "level"
+  },
+  {
+   "type": "Coin",
+   "x": 1650,
+   "y": 420,
+   "scene": "level"
+  },
+  {
+   "type": "Coin",
+   "x": 2050,
+   "y": 484,
+   "scene": "level"
+  }
+ ],
+ "rules": [
+  {
+   "id": "r1",
+   "if": [],
+   "do": [
+    {
+     "op": "load_vars",
+     "args": []
+    }
+   ],
+   "else": [],
+   "sub": [
+    {
+     "id": "r2",
+     "if": [],
+     "do": [
+      {
+       "op": "set_text",
+       "args": [
+        "Record",
+        "\"Рекорд: \" + str(best)"
+       ]
+      }
+     ],
+     "else": [],
+     "sub": []
+    }
+   ],
+   "when": {
+    "op": "start",
+    "args": []
+   },
+   "scene": "main"
+  },
+  {
+   "id": "r3",
+   "if": [],
+   "do": [
+    {
+     "op": "go_scene",
+     "args": [
+      "level"
+     ]
+    }
+   ],
+   "else": [],
+   "sub": [],
+   "when": {
+    "op": "tap",
+    "args": [
+     "Play"
+    ]
+   }
+  },
+  {
+   "id": "r4",
+   "if": [],
+   "do": [
+    {
+     "op": "set_global",
+     "args": [
+      "score",
+      "0"
+     ]
+    }
+   ],
+   "else": [],
+   "sub": [],
+   "when": {
+    "op": "start",
+    "args": []
+   },
+   "scene": "level"
+  },
+  {
+   "id": "r5",
+   "if": [
+    {
+     "op": "overlaps",
+     "args": [
+      "Player",
+      "Coin"
+     ]
+    }
+   ],
+   "do": [
+    {
+     "op": "destroy",
+     "args": [
+      "Coin"
+     ]
+    },
+    {
+     "op": "call",
+     "args": [
+      "collect",
+      "10"
+     ]
+    }
+   ],
+   "else": [],
+   "sub": [],
+   "scene": "level"
+  },
+  {
+   "id": "r6",
+   "if": [],
+   "do": [
+    {
+     "op": "add_global",
+     "args": [
+      "score",
+      "points"
+     ]
+    },
+    {
+     "op": "play_sound",
+     "args": [
+      "880",
+      "80"
+     ]
+    }
+   ],
+   "else": [],
+   "sub": [],
+   "when": {
+    "op": "function",
+    "args": [
+     "collect"
+    ]
+   }
+  },
+  {
+   "id": "r7",
+   "if": [],
+   "do": [
+    {
+     "op": "set_text",
+     "args": [
+      "Hud",
+      "\"Очки: \" + str(score)"
+     ]
+    }
+   ],
+   "else": [],
+   "sub": [],
+   "group": "hud",
+   "scene": "level"
+  },
+  {
+   "id": "r8",
+   "if": [
+    {
+     "op": "overlaps",
+     "args": [
+      "Player",
+      "Door"
+     ]
+    },
+    {
+     "op": "once",
+     "args": []
+    }
+   ],
+   "do": [
+    {
+     "op": "group_off",
+     "args": [
+      "hud"
+     ]
+    },
+    {
+     "op": "set_text",
+     "args": [
+      "Banner",
+      "\"Уровень пройден!\""
+     ]
+    }
+   ],
+   "else": [],
+   "sub": [
+    {
+     "id": "r9",
+     "if": [
+      {
+       "op": "check",
+       "args": [
+        "score > best"
+       ]
+      }
+     ],
+     "do": [
+      {
+       "op": "set_global",
+       "args": [
+        "best",
+        "score"
+       ]
+      },
+      {
+       "op": "save_vars",
+       "args": []
+      }
+     ],
+     "else": [],
+     "sub": []
+    },
+    {
+     "id": "r10",
+     "if": [],
+     "do": [
+      {
+       "op": "wait",
+       "args": [
+        "2"
+       ]
+      },
+      {
+       "op": "go_scene",
+       "args": [
+        "main"
+       ]
+      }
+     ],
+     "else": [],
+     "sub": []
+    }
+   ],
+   "scene": "level"
+  }
+ ],
+ "scenes": {
+  "level": {
+   "world": [
+    2400,
+    540
+   ]
+  }
+ },
+ "functions": {
+  "collect": {
+   "params": [
+    [
+     "points",
+     "number"
+    ]
+   ]
+  }
+ }
+}
