@@ -342,5 +342,28 @@ class E2E(unittest.TestCase):
         self.assertIsNone(d.editor.picker)
 
 
+    def test_h21_touch_drag_uses_the_same_palette_drop_path(self):
+        d = self.d
+        d.editor.palette_scroll = 0
+        d.editor.scroll = 0
+        d.frame()
+        before = len(d.editor.model.find_rule("r1")[0]["if"])
+        preview = d.finger_drag("palette.if.once", "rule.r1.add_if")
+        self.assertEqual(preview[0], ("palette", "r1", "if", "once"))
+        self.assertEqual(preview[1][:3], ("r1", "if", before))
+        items = d.editor.model.find_rule("r1")[0]["if"]
+        self.assertEqual(len(items), before + 1)
+        self.assertEqual(items[-1]["op"], "once")
+
+    def test_h21_invalid_drop_cancels_without_mutation(self):
+        d = self.d
+        d.editor.palette_scroll = 250
+        d.frame()
+        before = copy.deepcopy(d.editor.model.find_rule("r1")[0]["do"])
+        preview = d.drag("palette.do.add_global", "scene.zoom_in")
+        self.assertEqual(preview[0], ("palette", "r1", "do", "add_global"))
+        self.assertIsNone(preview[1])
+        self.assertEqual(d.editor.model.find_rule("r1")[0]["do"], before)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
