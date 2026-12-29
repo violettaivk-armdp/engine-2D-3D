@@ -16,7 +16,7 @@ from core.platforms import (
     detect_platform,
 )
 from core.platforms.frame_diagnostics import FrameDiagnostics
-from core.platforms.pygame_host import _load_gl_api
+from core.platforms.pygame_host import PygameApplicationHost, _load_gl_api
 from core.platforms.host_api import (
     FrameInput,
     HostConfig,
@@ -102,6 +102,84 @@ class PlatformContractsTests(unittest.TestCase):
             frame.fingers.clear()
         with self.assertRaises(TypeError):
             frame.fingers[9] = (90.0, 10.0)
+
+
+    def test_focus_loss_cancels_all_active_pointers(self):
+        host = create_application_host(profile=WINDOWS_PROFILE)
+        host._started = True
+        host._pg = SimpleNamespace(
+            QUIT=1, VIDEORESIZE=2, KEYDOWN=3, KEYUP=4,
+            MOUSEMOTION=5, MOUSEBUTTONDOWN=6, MOUSEBUTTONUP=7,
+            FINGERDOWN=8, FINGERMOTION=9, FINGERUP=10,
+            WINDOWFOCUSLOST=11, APP_WILLENTERBACKGROUND=12,
+            APP_DIDENTERFOREGROUND=13,
+            event=SimpleNamespace(get=lambda: [SimpleNamespace(type=11)]),
+        )
+        host._fingers = {21: (10.0, 20.0), 22: (30.0, 40.0)}
+        host._mouse_buttons = {1, 3}
+        host._sync_size_from_surface = lambda: False
+        frame = host.poll()
+
+        self.assertEqual(
+            [(p.pointer_id, p.phase, p.button) for p in frame.pointers],
+            [(21, "cancel", 0), (22, "cancel", 0), (-1, "cancel", 1), (-1, "cancel", 3)],
+        )
+        self.assertEqual(frame.fingers_released, frozenset({21, 22}))
+        self.assertEqual(dict(frame.fingers), {})
+        self.assertTrue(frame.focus_lost)
+        self.assertFalse(frame.snapshot.buttons_down)
+
+    def test_multiple_touch_edges_are_preserved_in_event_order(self):
+        host = create_application_host(profile=WINDOWS_PROFILE)
+        host._started = True
+        events = [
+            SimpleNamespace(type=8, finger_id=4, x=0.1, y=0.2),
+            SimpleNamespace(type=9, finger_id=4, x=0.3, y=0.4),
+            SimpleNamespace(type=8, finger_id=5, x=0.5, y=0.6),
+            SimpleNamespace(type=10, finger_id=4, x=0.3, y=0.4),
+            SimpleNamespace(type=10, finger_id=5, x=0.5, y=0.6),
+        ]
+        host._pg = SimpleNamespace(
+            QUIT=1, VIDEORESIZE=2, KEYDOWN=3, KEYUP=4,
+            MOUSEMOTION=5, MOUSEBUTTONDOWN=6, MOUSEBUTTONUP=7,
+            FINGERDOWN=8, FINGERMOTION=9, FINGERUP=10,
+            WINDOWFOCUSLOST=11, APP_WILLENTERBACKGROUND=12,
+            APP_DIDENTERFOREGROUND=13,
+            event=SimpleNamespace(get=lambda: events),
+        )
+        host._sync_size_from_surface = lambda: False
+        host._normalized_to_logical = lambda x, y: (x * 100.0, y * 100.0)
+        frame = host.poll()
+
+        self.assertEqual(
+            [(p.pointer_id, p.phase) for p in frame.pointers],
+            [(4, "down"), (4, "move"), (5, "down"), (4, "up"), (5, "up")],
+        )
+        self.assertEqual(frame.fingers_pressed, frozenset({4, 5}))
+        self.assertEqual(frame.fingers_released, frozenset({4, 5}))
+        self.assertEqual(dict(frame.fingers), {})
+
+    def test_orphan_touch_motion_and_release_are_ignored(self):
+        host = create_application_host(profile=WINDOWS_PROFILE)
+        host._started = True
+        events = [
+            SimpleNamespace(type=9, finger_id=99, x=0.2, y=0.3),
+            SimpleNamespace(type=10, finger_id=99, x=0.2, y=0.3),
+        ]
+        host._pg = SimpleNamespace(
+            QUIT=1, VIDEORESIZE=2, KEYDOWN=3, KEYUP=4,
+            MOUSEMOTION=5, MOUSEBUTTONDOWN=6, MOUSEBUTTONUP=7,
+            FINGERDOWN=8, FINGERMOTION=9, FINGERUP=10,
+            WINDOWFOCUSLOST=11, APP_WILLENTERBACKGROUND=12,
+            APP_DIDENTERFOREGROUND=13,
+            event=SimpleNamespace(get=lambda: events),
+        )
+        host._sync_size_from_surface = lambda: False
+        frame = host.poll()
+
+        self.assertEqual(frame.pointers, ())
+        self.assertEqual(frame.fingers_released, frozenset())
+        self.assertEqual(dict(frame.fingers), {})
 
     def test_shutdown_then_start_reinitializes_host_state(self):
         host = create_application_host(profile=WINDOWS_PROFILE)
