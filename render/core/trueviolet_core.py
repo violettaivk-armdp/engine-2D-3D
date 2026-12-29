@@ -191,47 +191,49 @@ vec3 grad4(float t, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
 # ---------------------------------------------------------------------------
 #  Python helpers — компиляция шейдеров
 # ---------------------------------------------------------------------------
-def compile_shader(src: str, shader_type: int) -> int:
-    """Desktop helper; PyOpenGL импортируется только при вызове."""
+def _desktop_shader_api():
     from OpenGL.GL import (
-        glCreateShader, glShaderSource, glCompileShader,
-        glGetShaderiv, glGetShaderInfoLog, GL_COMPILE_STATUS,
+        glCreateShader, glShaderSource, glCompileShader, glGetShaderiv,
+        glGetShaderInfoLog, glDeleteShader, glCreateProgram, glAttachShader,
+        glBindAttribLocation, glLinkProgram, glGetProgramiv,
+        glGetProgramInfoLog, glDeleteProgram, GL_COMPILE_STATUS, GL_LINK_STATUS,
     )
-    shader = glCreateShader(shader_type)
-    glShaderSource(shader, src)
-    glCompileShader(shader)
-    if not glGetShaderiv(shader, GL_COMPILE_STATUS):
-        log = glGetShaderInfoLog(shader)
-        if isinstance(log, bytes):
-            log = log.decode(errors="ignore")
-        raise RuntimeError(f"Shader compile error:\n{log}")
-    return shader
+    from .shader_compiler import compile_shader, compile_program
+
+    def decode_log(value):
+        return value.decode(errors="replace") if isinstance(value, bytes) else str(value)
+
+    return {
+        "create_shader": glCreateShader,
+        "shader_source": glShaderSource,
+        "compile_shader": glCompileShader,
+        "shader_compiled": lambda shader: bool(glGetShaderiv(shader, GL_COMPILE_STATUS)),
+        "shader_log": lambda shader: decode_log(glGetShaderInfoLog(shader)),
+        "delete_shader": glDeleteShader,
+        "create_program": glCreateProgram,
+        "attach_shader": glAttachShader,
+        "bind_attribute": glBindAttribLocation,
+        "link_program": glLinkProgram,
+        "program_linked": lambda program: bool(glGetProgramiv(program, GL_LINK_STATUS)),
+        "program_log": lambda program: decode_log(glGetProgramInfoLog(program)),
+        "delete_program": glDeleteProgram,
+    }
+
+
+def compile_shader(src: str, shader_type: int) -> int:
+    """Desktop helper; PyOpenGL is imported only when compilation is requested."""
+    from .shader_compiler import compile_shader as compile_common
+    return compile_common(_desktop_shader_api(), src, shader_type)
 
 
 def compile_program(vs_src: str, fs_src: str, attrib_pos: str = "aPos") -> int:
-    """Desktop helper; Android GLES-приложения используют GLES backend."""
-    from OpenGL.GL import (
-        glCreateProgram, glAttachShader, glLinkProgram,
-        glGetProgramiv, glGetProgramInfoLog, GL_LINK_STATUS,
-        glDeleteShader, glBindAttribLocation,
-        GL_VERTEX_SHADER, GL_FRAGMENT_SHADER,
+    """Desktop helper using the same compile/link transaction as the GLES backend."""
+    from OpenGL.GL import GL_VERTEX_SHADER, GL_FRAGMENT_SHADER
+    from .shader_compiler import compile_program as compile_common
+    return compile_common(
+        _desktop_shader_api(), vs_src, fs_src,
+        GL_VERTEX_SHADER, GL_FRAGMENT_SHADER, attrib_pos,
     )
-    vertex = compile_shader(vs_src, GL_VERTEX_SHADER)
-    fragment = compile_shader(fs_src, GL_FRAGMENT_SHADER)
-    program = glCreateProgram()
-    glAttachShader(program, vertex)
-    glAttachShader(program, fragment)
-    glBindAttribLocation(program, 0, attrib_pos)
-    glLinkProgram(program)
-    if not glGetProgramiv(program, GL_LINK_STATUS):
-        log = glGetProgramInfoLog(program)
-        if isinstance(log, bytes):
-            log = log.decode(errors="ignore")
-        raise RuntimeError(f"Program link error:\n{log}")
-    glDeleteShader(vertex)
-    glDeleteShader(fragment)
-    return program
-
 
 # ---------------------------------------------------------------------------
 #  Удобный экспорт
