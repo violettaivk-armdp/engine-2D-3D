@@ -56,9 +56,12 @@ class PygameApplicationHost:
         self,
         config: HostConfig | None = None,
         profile: PlatformProfile | None = None,
+        gl_loader=None,
     ) -> None:
         self._profile = profile or detect_platform()
         self._config = config or HostConfig()
+        self._gl_loader = gl_loader
+        self._touch_display = None
         self._pg: Any = None
         self._gl: Any = None
         self._screen: Any = None
@@ -103,20 +106,19 @@ class PygameApplicationHost:
         if self._closed:
             self._reset_runtime_state()
         configure_graphics_environment(self._profile)
-        import OpenGL
-
-        # PyOpenGL calls glGetError after EVERY GL call by default, which stalls the
-        # driver hundreds of times per frame (very costly on mobile GPUs). Must be
-        # set before the selected GL/GLES module is imported. TRUEVIOLET_GL_CHECK=1 turns it back on.
-        if os.environ.get("TRUEVIOLET_GL_CHECK") != "1":
-            OpenGL.ERROR_CHECKING = False
         import pygame
-        gl_api = _load_gl_api(self._profile)
 
         self._pg = pygame
-        self._gl = gl_api
+        self._gl = None
+        if self._gl_loader is None:
+            import OpenGL
+            if os.environ.get("TRUEVIOLET_GL_CHECK") != "1":
+                OpenGL.ERROR_CHECKING = False
+            self._gl = _load_gl_api(self._profile)
         try:
             self._open_window()
+            if self._gl_loader is not None:
+                self._gl = self._gl_loader()
         except BaseException:
             pygame.quit()
             self._pg = None
@@ -249,6 +251,8 @@ class PygameApplicationHost:
                 # A lifecycle notification alone does not recreate it: set_mode must
                 # establish a live context before renderers rebuild their GPU resources.
                 self._open_window()
+                if self._gl_loader is not None:
+                    self._gl = self._gl_loader()
                 self._refresh_display()
                 self._suspended = False
                 graphics_restore = True
@@ -268,6 +272,7 @@ class PygameApplicationHost:
         return FrameInput(
             snapshot=snapshot,
             display=display,
+            key_pulses=frozenset(key_pulses),
             mouse_x=self._mouse_x,
             mouse_y=self._mouse_y,
             pointers=tuple(pointers),
@@ -378,6 +383,8 @@ class PygameApplicationHost:
                 pass
 
         flags = pg.OPENGL | pg.DOUBLEBUF
+        if self._config.fullscreen:
+            flags |= pg.FULLSCREEN
         resizable = self._config.resizable
         if resizable is None:
             resizable = not android
@@ -408,9 +415,16 @@ class PygameApplicationHost:
         pg.display.set_caption(self._config.title)
         from core.platforms.pygame_viewport import PygameViewport
         self._viewport = PygameViewport(pg, fallback_size=self._screen.get_size())
+        if android:
+            from core.platforms.touch_display import android_touch_display
+            self._touch_display = android_touch_display()
+        else:
+            self._touch_display = None
 
     def _dpi(self) -> float:
         pg = self._pg
+        if self._touch_display is not None and self._touch_display.density:
+            return float(self._touch_display.density) * 160.0
         try:
             info = pg.display.Info()
             # pygame does not always expose DPI; approximate from desktop metrics.
@@ -463,6 +477,7 @@ class PygameApplicationHost:
             self._config.design_width,
             self._config.design_height,
             dpi=self._dpi(),
+            safe_area=(self._touch_display.safe_area if self._touch_display is not None else (0, 0, 0, 0)),
         )
         changed = (
             previous.physical_width != self._display.physical_width
