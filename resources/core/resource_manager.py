@@ -105,8 +105,10 @@ class ResourceManager:
                 record.references -= 1
                 if record.references:
                     return False
+
             dependencies = self._dependencies.pop(resource_id, ())
             value = record.value
+            failure = None
             try:
                 unload = getattr(value, "unload", None)
                 if callable(unload):
@@ -115,30 +117,48 @@ class ResourceManager:
                     close = getattr(value, "close", None)
                     if callable(close):
                         close()
+            except Exception as exc:
+                failure = exc
             finally:
                 record.value = None
                 record.state = ResourceState.UNLOADED
                 record.references = 0
                 record.generation += 1
-            for dependency_id in reversed(dependencies):
-                self.unload(dependency_id)
+                for dependency_id in reversed(dependencies):
+                    try:
+                        self.unload(dependency_id)
+                    except Exception as exc:
+                        if failure is None:
+                            failure = exc
+            if failure is not None:
+                raise failure
             return True
 
     def unload_all(self) -> None:
         with self._lock:
+            failure = None
             for resource_id in tuple(self._records):
-                self.unload(resource_id, force=True)
+                try:
+                    self.unload(resource_id, force=True)
+                except Exception as exc:
+                    if failure is None:
+                        failure = exc
+            if failure is not None:
+                raise failure
 
     def close(self) -> None:
         with self._lock:
             if self._closed:
                 return
-            self.unload_all()
-            self._closed = True
+            try:
+                self.unload_all()
+            finally:
+                self._closed = True
 
     def state_of(self, resource_id: ResourceId) -> ResourceState | None:
-        record = self._records.get(resource_id)
-        return record.state if record else None
+        with self._lock:
+            record = self._records.get(resource_id)
+            return record.state if record else None
 
     def _is_handle_valid(self, resource_id: ResourceId, generation: int) -> bool:
         record = self._records.get(resource_id)
