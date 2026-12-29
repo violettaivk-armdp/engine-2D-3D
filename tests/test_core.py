@@ -363,6 +363,93 @@ class CoreContractsTests(unittest.TestCase):
             container.resolve("missing")
 
 
+
+    def test_dependency_container_aliases_share_one_owned_instance_and_all_edges(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        first_dependency = Service("first")
+        second_dependency = Service("second")
+        shared = Service("shared")
+        container.register_instance("first", first_dependency, owned=True)
+        container.register_instance("second", second_dependency, owned=True)
+        container.register_instance(
+            "primary", shared, owned=True, dependencies=("first",)
+        )
+        container.register_instance(
+            "alias", shared, owned=True, dependencies=("second",)
+        )
+
+        self.assertIs(container.resolve("primary"), shared)
+        self.assertIs(container.resolve("alias"), shared)
+        container.close()
+
+        self.assertEqual(calls.count("shared"), 1)
+        self.assertEqual(calls.count("first"), 1)
+        self.assertEqual(calls.count("second"), 1)
+        self.assertLess(calls.index("shared"), calls.index("first"))
+        self.assertLess(calls.index("shared"), calls.index("second"))
+
+    def test_dependency_container_replacing_one_alias_keeps_shared_instance_owned(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        shared = Service("shared")
+        replacement = Service("replacement")
+        container.register_instance("primary", shared, owned=True)
+        container.register_instance("alias", shared, owned=True)
+        container.register_instance("primary", replacement, replace=True, owned=True)
+
+        self.assertEqual(calls, [])
+        self.assertIs(container.resolve("alias"), shared)
+        self.assertIs(container.resolve("primary"), replacement)
+        container.close()
+        self.assertEqual(calls.count("shared"), 1)
+        self.assertEqual(calls.count("replacement"), 1)
+
+    def test_dependency_container_alias_dependencies_are_rebuilt_for_every_key(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        dependency_a = Service("A")
+        dependency_b = Service("B")
+        shared = Service("shared")
+        container.register_instance("dep_a", dependency_a, owned=True)
+        container.register_instance("dep_b", dependency_b, owned=True)
+        container.register_instance("first_alias", shared, owned=True, dependencies=("dep_a",))
+        container.register_instance("second_alias", shared, owned=True, dependencies=("dep_b",))
+
+        container._dependencies[id(shared)].clear()
+        container._disposal_order()
+        self.assertEqual(
+            container._dependencies[id(shared)],
+            {id(dependency_a), id(dependency_b)},
+        )
+        container.close()
+        self.assertLess(calls.index("shared"), calls.index("A"))
+        self.assertLess(calls.index("shared"), calls.index("B"))
+
     def test_dependency_container_mixed_lifetimes_follow_instance_dependency_order(self):
         calls = []
 
