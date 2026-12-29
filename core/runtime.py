@@ -112,7 +112,7 @@ class EngineRuntime(Lifecycle):
     def _run_phase(self, phase: Phase, delta: float) -> None:
         started = perf_counter_ns()
         self.scheduler.run(phase, delta)
-        if len(self.system_registry):
+        if self.system_schedule.systems_for(phase):
             world = self.active_world
             if world is None:
                 raise RuntimeError(
