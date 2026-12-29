@@ -19,8 +19,8 @@ class ResourceManager:
                  registry: ResourceRegistry | None = None,
                  loaders: LoaderRegistry | None = None):
         self.resolver = resolver
-        self.registry = registry or ResourceRegistry()
-        self.loaders = loaders or LoaderRegistry()
+        self.registry = registry if registry is not None else ResourceRegistry()
+        self.loaders = loaders if loaders is not None else LoaderRegistry()
         self._records: dict[AssetId, ResourceRecord] = {}
         self._dependencies: dict[AssetId, tuple[AssetId, ...]] = {}
         self._dependents: dict[AssetId, set[AssetId]] = {}
