@@ -54,6 +54,35 @@ class ResourcePipelineTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             _ = second.value
 
+    def test_stale_handle_cannot_release_reloaded_generation(self):
+        asset_id = AssetId("asset", "generation")
+        self.manager.register(ResourceDefinition(asset_id, "base.txt", "text"))
+
+        old_handle = self.manager.load(asset_id)
+        old_object_id = old_handle.object_id
+        self.assertTrue(self.manager.unload(asset_id, force=True))
+
+        new_handle = self.manager.load(asset_id)
+        new_object_id = new_handle.object_id
+        self.assertNotEqual(old_object_id, new_object_id)
+
+        self.assertFalse(old_handle.release())
+        self.assertTrue(new_handle.is_valid)
+        self.assertEqual(new_handle.value, "base")
+        self.assertEqual(new_handle.object_id, new_object_id)
+
+        self.assertTrue(new_handle.release())
+        self.assertEqual(self.manager.state_of(asset_id), ResourceState.UNLOADED)
+
+    def test_handle_release_is_idempotent(self):
+        asset_id = AssetId("asset", "release-once")
+        self.manager.register(ResourceDefinition(asset_id, "base.txt", "text"))
+        handle = self.manager.load(asset_id)
+
+        self.assertTrue(handle.release())
+        self.assertFalse(handle.release())
+        self.assertEqual(self.manager.state_of(asset_id), ResourceState.UNLOADED)
+
     def test_dependencies_load_before_owner_and_release_with_owner(self):
         base_id = AssetId("asset", "base")
         derived_id = AssetId("asset", "derived")

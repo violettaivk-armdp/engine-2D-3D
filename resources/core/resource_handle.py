@@ -43,7 +43,7 @@ class ResourceHandle:
         if self._released:
             return False
         self._released = True
-        return self._manager.unload(self.asset_id)
+        return self._manager.release_handle(self.asset_id, self._generation)
 
     def __bool__(self) -> bool:
         return self.is_valid

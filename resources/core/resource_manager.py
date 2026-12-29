@@ -102,6 +102,22 @@ class ResourceManager:
                 raise KeyError(f"Resource is not loaded: {asset_id}")
             return record.value
 
+    def release_handle(self, asset_id: AssetId, generation: int) -> bool:
+        """Release only the lease owned by this exact handle generation."""
+        with self._lock:
+            if not self._is_handle_valid(asset_id, generation):
+                return False
+
+            record = self._records[asset_id]
+            if record.references <= 0:
+                return False
+
+            record.references -= 1
+            if record.references:
+                return False
+
+            return self.unload(asset_id, force=True)
+
     def unload(self, asset_id: AssetId, *, force: bool = False) -> bool:
         with self._lock:
             record = self._records.get(asset_id)
