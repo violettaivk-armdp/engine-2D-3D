@@ -24,11 +24,9 @@ import ctypes
 import ctypes.util
 import sys
 import pygame
-from pygame.locals import (
-    DOUBLEBUF, OPENGL, FULLSCREEN, QUIT, KEYDOWN, VIDEORESIZE,
-    K_ESCAPE, K_SPACE, K_r, K_TAB, K_c, K_v, MOUSEBUTTONDOWN
-)
 from core import EngineRuntime, Phase
+from core.platforms.host_api import HostConfig
+from core.platforms.pygame_host import PygameApplicationHost
 from resources.core import AssetId, AssetResolver, ResourceDefinition, ResourceManager
 from render.resources import GpuResource
 from render.core.trueviolet_core import CORE_GLSL
@@ -761,25 +759,29 @@ def draw_scene(api, quad, scene, programs, uniforms, background, t):
 
 
 def main():
-    pygame.init()
-    pygame.display.set_caption('TrueViolet Core | Pixel-perfect mobile')
-
+    host = PygameApplicationHost(
+        HostConfig(
+            title='TrueViolet Core | Pixel-perfect mobile',
+            width=960,
+            height=640,
+            design_width=960,
+            design_height=640,
+            fullscreen=True,
+            gl_major=3,
+            gl_minor=0,
+            gl_profile='es',
+        ),
+        gl_loader=init_gles,
+    )
     resource_manager = None
     resource_handles = {}
+    runtime = None
     try:
-        # --- GLES 3.0 context ---
-        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_ES)
-        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
-        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 0)
-        pygame.display.gl_set_attribute(pygame.GL_DOUBLEBUFFER, 1)
-
-        # --- Максимальная площадь: fullscreen + реальный размер экрана ---
-        # (0,0) + FULLSCREEN → pygame берёт native resolution
-        screen = pygame.display.set_mode((0, 0), DOUBLEBUF | OPENGL | FULLSCREEN)
-        w, h = screen.get_size()
+        host.start()
+        w, h = host.display().physical_size
         print(f'Screen: {w}×{h} (native, 100% area)')
 
-        api = init_gles()
+        api = host.gl()
         version = gl_text(api, GL_VERSION)
         print('GL_VERSION:', version)
         print('GL_RENDERER:', gl_text(api, GL_RENDERER))
@@ -872,66 +874,66 @@ def main():
             dt = min(max(now - last_time, 0.0), 0.05)
             last_time = now
 
-            for event in pygame.event.get():
-                if event.type == QUIT:
-                    runtime.post('app.quit')
-                elif event.type == KEYDOWN:
-                    actions = {
-                        K_ESCAPE: 'app.quit',
-                        K_SPACE: 'app.pause.toggle',
-                        K_r: 'app.animation.reset',
-                        K_v: 'app.crt.toggle',
-                        K_c: 'app.grade.toggle',
-                        K_TAB: 'app.scene.toggle',
-                    }
-                    action = actions.get(event.key)
-                    if action:
-                        runtime.post(action)
-                elif event.type == MOUSEBUTTONDOWN:
-                    if event.pos[1] < h * 0.15:
-                        runtime.post('app.grade.toggle')
-                    elif event.pos[1] > h * 0.85:
-                        runtime.post('app.crt.toggle')
-                    else:
-                        runtime.post('app.scene.toggle')
-                elif event.type == VIDEORESIZE:
-                    w, h = event.w, event.h
-                    if w > 0 and h > 0:
-                        for key in ('crt', 'background', 'target'):
-                            resource_handles[resource_ids[key]].release()
-                        for key, factory in (
-                            ('target', lambda: RenderTarget(api, w, h)),
-                            ('background', lambda: Background(api, quad, w, h)),
-                            ('crt', lambda: CrtPass(api, w, h, glow_program=crt_glow_prog, screen_program=crt_screen_prog)),
-                        ):
-                            asset_id = resource_ids[key]
-                            definition = resource_manager.registry.get(asset_id)
-                            resource_manager.register(ResourceDefinition(
-                                asset_id, definition.source, definition.resource_type,
-                                metadata={'factory': factory}, dependencies=definition.dependencies), replace=True)
-                            resource_handles[asset_id] = resource_manager.load(asset_id)
-                        target = get_resource('target')
-                        background = get_resource('background')
-                        tube = get_resource('crt')
-                        scene_uniforms['uResolution'] = (float(w), float(h))
-                        post_uniforms['uResolution'] = (float(w), float(h))
-                        print(f'Resized → {w}×{h}')
+            frame_input = host.poll()
+            if frame_input.quit_requested:
+                runtime.post('app.quit')
+            actions = {
+                'escape': 'app.quit',
+                'space': 'app.pause.toggle',
+                'r': 'app.animation.reset',
+                'v': 'app.crt.toggle',
+                'c': 'app.grade.toggle',
+                'tab': 'app.scene.toggle',
+            }
+            for key in frame_input.key_pulses:
+                action = actions.get(key)
+                if action:
+                    runtime.post(action)
+
+            for pointer in frame_input.pointers:
+                if pointer.phase != 'down':
+                    continue
+                logical_height = frame_input.display.logical_height
+                if pointer.y < logical_height * 0.15:
+                    runtime.post('app.grade.toggle')
+                elif pointer.y > logical_height * 0.85:
+                    runtime.post('app.crt.toggle')
+                else:
+                    runtime.post('app.scene.toggle')
+
+            if frame_input.resized:
+                w, h = frame_input.display.physical_size
+                if w > 0 and h > 0:
+                    for key in ('crt', 'background', 'target'):
+                        resource_handles[resource_ids[key]].release()
+                    for key, factory in (
+                        ('target', lambda: RenderTarget(api, w, h)),
+                        ('background', lambda: Background(api, quad, w, h)),
+                        ('crt', lambda: CrtPass(api, w, h, glow_program=crt_glow_prog, screen_program=crt_screen_prog)),
+                    ):
+                        asset_id = resource_ids[key]
+                        definition = resource_manager.registry.get(asset_id)
+                        resource_manager.register(ResourceDefinition(
+                            asset_id, definition.source, definition.resource_type,
+                            metadata={'factory': factory}, dependencies=definition.dependencies), replace=True)
+                        resource_handles[asset_id] = resource_manager.load(asset_id)
+                    target = get_resource('target')
+                    background = get_resource('background')
+                    tube = get_resource('crt')
+                    scene_uniforms['uResolution'] = (float(w), float(h))
+                    post_uniforms['uResolution'] = (float(w), float(h))
+                    print(f'Resized → {w}×{h}')
 
             runtime.advance(dt)
             if not running:
                 break
             runtime.render_phase(dt)
 
-            # PASS 1: SDF scene → FBO (точно w×h)
             target.bind()
             api['clear_color'](0.025, 0.035, 0.055, 1.0)
             api['clear'](GL_COLOR_BUFFER_BIT)
             draw_scene(api, quad, scene, programs, scene_uniforms, background, elapsed)
-            # после записи сцены можно инвалидировать (будет прочитана в post)
-            # invalidate после post, когда чтение закончено
 
-            # PASS 2: Bayer + grade → CRT.frame (если CRT) или сразу на экран
-            # Объединено: один bind + один clear вместо двух full-res проходов
             if use_crt:
                 tube.frame.bind()
             else:
@@ -946,27 +948,27 @@ def main():
             post_uniforms['uUseGrade'] = 1.0 if use_grade else 0.0
             set_uniforms(api, post_program, post_uniforms)
             quad.draw(post_program)
-            # scene FBO больше не нужен до следующего кадра
             api['bind_fbo'](GL_FRAMEBUFFER, target.framebuffer)
             invalidate_fbo(api, target.framebuffer)
 
             if use_crt:
-                tube.present(quad)         # PASS 3: кинескоп (glow кэшируется)
+                tube.present(quad)
 
-            pygame.display.flip()
+            host.present()
             runtime.late_phase(dt)
 
-        runtime.dispose()
-
     finally:
+        if runtime is not None:
+            try:
+                runtime.dispose()
+            except BaseException as cleanup_error:
+                print(f'Runtime cleanup error: {cleanup_error!r}', file=sys.stderr)
         if resource_manager is not None:
             try:
                 resource_manager.close()
             except BaseException as cleanup_error:
                 print(f'ResourceManager cleanup error: {cleanup_error!r}', file=sys.stderr)
-        pygame.quit()
-
-
+        host.shutdown()
 
 if __name__ == '__main__':
     try:
