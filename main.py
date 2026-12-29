@@ -30,6 +30,7 @@ from pygame.locals import (
 )
 from core import EngineRuntime, Phase
 from resources.core import AssetId, AssetResolver, ResourceDefinition, ResourceManager
+from render.resources import GpuResource
 from render.core.trueviolet_core import CORE_GLSL
 from scenes import scene_landscape
 import color_grade
