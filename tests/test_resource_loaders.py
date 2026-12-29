@@ -7,7 +7,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from resources.core import LoaderRegistry
+from resources.core import (
+    AssetId,
+    AssetResolver,
+    LoaderRegistry,
+    ResourceDefinition,
+    ResourceManager,
+)
 from resources.loaders import (
     AudioLoader,
     BinaryLoader,
@@ -40,6 +46,20 @@ class ResourceLoaderTests(unittest.TestCase):
         registry = LoaderRegistry()
         self.assertIs(register_default_loaders(registry), registry)
         self.assertIsInstance(registry.get("json"), JsonLoader)
+
+    def test_default_loaders_work_through_resource_manager(self):
+        source = self.root / "managed.json"
+        source.write_text('{"level": 3}', encoding="utf-8")
+        manager = ResourceManager(
+            AssetResolver(self.root),
+            loaders=register_default_loaders(),
+        )
+        asset_id = AssetId("test", "managed-json")
+        manager.register(ResourceDefinition(asset_id, "managed.json", "json"))
+        handle = manager.load(asset_id)
+        self.assertEqual(handle.value, {"level": 3})
+        self.assertTrue(handle.release())
+        manager.close()
 
     def test_json_loader_reads_structured_data(self):
         source = self.root / "data.json"
