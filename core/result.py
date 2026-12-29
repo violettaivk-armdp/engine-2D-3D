@@ -13,8 +13,8 @@ class Result(Generic[T]):
     error: Exception | None = None
 
     def __post_init__(self):
-        if (self.error is None) == (self.value is None):
-            raise ValueError("Result must contain exactly one of value or error")
+        if self.error is not None and self.value is not None:
+            raise ValueError("A failed Result cannot also contain a value")
 
     @property
     def is_ok(self) -> bool:
@@ -38,9 +38,7 @@ class Result(Generic[T]):
             return Err(exc)
 
 
-def Ok(value: T) -> Result[T]:
-    if value is None:
-        raise ValueError("None is reserved; use an explicit domain value")
+def Ok(value: T = None) -> Result[T]:
     return Result(value=value)
 
 
