@@ -144,6 +144,8 @@ def __getattr__(name: str):
         "PointerSample",
         "compute_cover_display",
         "create_application_host",
+        "register_application_host_adapter",
+        "unregister_application_host_adapter",
     }:
         from core.platforms import host_api as _host_api
 
@@ -166,4 +168,6 @@ __all__ = [
     "PointerSample",
     "compute_cover_display",
     "create_application_host",
+    "register_application_host_adapter",
+    "unregister_application_host_adapter",
 ]
