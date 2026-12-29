@@ -18,6 +18,27 @@ class TextLoader:
         return source.read_text(encoding="utf-8")
 
 
+class ControlledResource:
+    def __init__(self, *, fail_unload_once=False):
+        self.fail_unload_once = fail_unload_once
+
+    def unload(self):
+        if self.fail_unload_once:
+            self.fail_unload_once = False
+            raise RuntimeError("backend unload failed")
+
+
+class ControlledLoader:
+    resource_type = "controlled"
+
+    def load(self, source, metadata=None):
+        metadata = metadata or {}
+        if metadata.get("fail_load"):
+            raise RuntimeError("loader failed")
+        return ControlledResource(
+            fail_unload_once=metadata.get("fail_unload_once", False))
+
+
 class ResourcePipelineTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -27,6 +48,7 @@ class ResourcePipelineTests(unittest.TestCase):
         self.resolver = AssetResolver(self.root)
         self.loaders = LoaderRegistry()
         self.loaders.register(TextLoader())
+        self.loaders.register(ControlledLoader())
         self.manager = ResourceManager(self.resolver, loaders=self.loaders)
 
     def tearDown(self):
@@ -151,6 +173,81 @@ class ResourcePipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.manager.register_manifest(manifest)
         self.assertFalse(self.manager.registry.contains(added))
+
+
+    def test_failed_parent_unload_keeps_parent_and_dependencies_retryable(self):
+        dependency_id = AssetId("asset", "dependency")
+        parent_id = AssetId("asset", "parent")
+        self.manager.register_manifest(AssetManifest(assets=[
+            AssetEntry(dependency_id, "base.txt", "controlled"),
+            AssetEntry(parent_id, "derived.txt", "controlled", (dependency_id,),
+                       {"fail_unload_once": True}),
+        ]))
+        parent = self.manager.load(parent_id)
+        with self.assertRaisesRegex(RuntimeError, "backend unload failed"):
+            parent.release()
+        self.assertTrue(parent.is_valid)
+        self.assertEqual(self.manager.state_of(parent_id), ResourceState.LOADED)
+        self.assertEqual(self.manager.ownership_of(parent_id), (1, 0))
+        self.assertEqual(self.manager.ownership_of(dependency_id), (0, 1))
+        self.assertEqual(self.manager.dependents_of(dependency_id), (parent_id,))
+        self.assertTrue(parent.release())
+        self.assertEqual(self.manager.state_of(parent_id), ResourceState.UNLOADED)
+        self.assertEqual(self.manager.state_of(dependency_id), ResourceState.UNLOADED)
+
+    def test_failed_load_rolls_back_dependencies_and_preserves_cleanup_failure(self):
+        dependency_id = AssetId("asset", "rollback-dependency")
+        parent_id = AssetId("asset", "rollback-parent")
+        self.manager.register_manifest(AssetManifest(assets=[
+            AssetEntry(dependency_id, "base.txt", "controlled",
+                       metadata={"fail_unload_once": True}),
+            AssetEntry(parent_id, "derived.txt", "controlled", (dependency_id,),
+                       {"fail_load": True}),
+        ]))
+        with self.assertRaises(ExceptionGroup) as caught:
+            self.manager.load(parent_id)
+        self.assertEqual(len(caught.exception.exceptions), 2)
+        self.assertEqual(self.manager.state_of(parent_id), ResourceState.FAILED)
+        self.assertEqual(self.manager.state_of(dependency_id), ResourceState.LOADED)
+        self.assertEqual(self.manager.ownership_of(dependency_id), (0, 0))
+        self.assertEqual(self.manager.dependents_of(dependency_id), ())
+        self.assertTrue(self.manager.unload(dependency_id, force=True))
+        self.assertEqual(self.manager.state_of(dependency_id), ResourceState.UNLOADED)
+
+    def test_unload_all_continues_after_backend_failure_and_can_retry(self):
+        failing_id = AssetId("asset", "unload-fails-once")
+        normal_id = AssetId("asset", "unload-normal")
+        self.manager.register(ResourceDefinition(
+            failing_id, "base.txt", "controlled",
+            metadata={"fail_unload_once": True}))
+        self.manager.register(ResourceDefinition(normal_id, "derived.txt", "controlled"))
+        failing = self.manager.load(failing_id)
+        normal = self.manager.load(normal_id)
+        with self.assertRaises(ExceptionGroup):
+            self.manager.unload_all()
+        self.assertEqual(self.manager.state_of(failing_id), ResourceState.LOADED)
+        self.assertEqual(self.manager.state_of(normal_id), ResourceState.UNLOADED)
+        self.assertFalse(normal.is_valid)
+        self.assertTrue(failing.is_valid)
+        self.assertTrue(self.manager.unload(failing_id, force=True))
+        self.assertEqual(self.manager.state_of(failing_id), ResourceState.UNLOADED)
+
+    def test_parent_unload_reports_dependency_failure_without_restoring_dead_lease(self):
+        dependency_id = AssetId("asset", "dependency-cleanup-fails")
+        parent_id = AssetId("asset", "parent-cleanup")
+        self.manager.register_manifest(AssetManifest(assets=[
+            AssetEntry(dependency_id, "base.txt", "controlled",
+                       metadata={"fail_unload_once": True}),
+            AssetEntry(parent_id, "derived.txt", "controlled", (dependency_id,)),
+        ]))
+        parent = self.manager.load(parent_id)
+        with self.assertRaises(ExceptionGroup):
+            parent.release()
+        self.assertFalse(parent.is_valid)
+        self.assertEqual(self.manager.state_of(parent_id), ResourceState.UNLOADED)
+        self.assertEqual(self.manager.state_of(dependency_id), ResourceState.LOADED)
+        self.assertEqual(self.manager.ownership_of(dependency_id), (0, 0))
+        self.assertTrue(self.manager.unload(dependency_id, force=True))
 
     def test_manifest_validator_detects_missing_files_and_dependencies(self):
         entry = AssetEntry(

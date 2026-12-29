@@ -94,8 +94,17 @@ class ResourceManager:
             record.object_id = None
             record.external_references = 0
             record.dependency_references = 0
+            cleanup_errors = []
             for dependency_id in reversed(acquired_dependencies):
-                self._release_dependency(dependency_id)
+                try:
+                    self._release_dependency(dependency_id)
+                except Exception as cleanup_error:
+                    cleanup_errors.append(cleanup_error)
+            if cleanup_errors:
+                raise ExceptionGroup(
+                    f"Resource load and dependency rollback failed for {asset_id}",
+                    [exc, *cleanup_errors],
+                ) from exc
             raise
 
         record.value = value
@@ -130,7 +139,12 @@ class ResourceManager:
             if record.external_references <= 0:
                 return False
             record.external_references -= 1
-            return self._unload_if_unowned(asset_id)
+            try:
+                return self._unload_if_unowned(asset_id)
+            except Exception:
+                if self._is_handle_valid(asset_id, generation):
+                    record.external_references += 1
+                raise
 
     def unload(self, asset_id: AssetId, *, force: bool = False) -> bool:
         """Unload administratively; force invalidates external leases, never dependents."""
@@ -140,15 +154,14 @@ class ResourceManager:
                 return False
             if self._dependents.get(asset_id):
                 return False
-            if force:
-                record.external_references = 0
-            elif record.external_references or record.dependency_references:
+            if not force and (record.external_references or record.dependency_references):
                 return False
             return self._unload_record(asset_id)
 
     def unload_all(self) -> None:
         with self._lock:
-            failure = None
+            failures = []
+            attempted: set[AssetId] = set()
             while True:
                 loaded = {
                     asset_id for asset_id, record in self._records.items()
@@ -157,19 +170,19 @@ class ResourceManager:
                 if not loaded:
                     break
                 leaves = [
-                    asset_id for asset_id in loaded
+                    asset_id for asset_id in loaded - attempted
                     if not (self._dependents.get(asset_id, set()) & loaded)
                 ]
                 if not leaves:
-                    failure = failure or RuntimeError("Loaded dependency graph contains a cycle")
                     break
                 for asset_id in leaves:
+                    attempted.add(asset_id)
                     try:
                         self.unload(asset_id, force=True)
                     except Exception as exc:
-                        failure = failure or exc
-            if failure is not None:
-                raise failure
+                        failures.append(exc)
+            if failures:
+                raise ExceptionGroup("One or more resources could not be unloaded", failures)
 
     def close(self) -> None:
         with self._lock:
@@ -232,38 +245,40 @@ class ResourceManager:
         record = self._records.get(asset_id)
         if record is None or record.state is not ResourceState.LOADED:
             return False
-        dependencies = self._dependencies.pop(asset_id, ())
+
         value = record.value
-        failure = None
-        try:
-            unload = getattr(value, "unload", None)
-            if callable(unload):
-                unload()
-            else:
-                close = getattr(value, "close", None)
-                if callable(close):
-                    close()
-        except Exception as exc:
-            failure = exc
-        finally:
-            record.value = None
-            record.object_id = None
-            record.state = ResourceState.UNLOADED
-            record.external_references = 0
-            record.dependency_references = 0
-            record.generation += 1
-            for dependency_id in reversed(dependencies):
-                owners = self._dependents.get(dependency_id)
-                if owners is not None:
-                    owners.discard(asset_id)
-                    if not owners:
-                        self._dependents.pop(dependency_id, None)
-                try:
-                    self._release_dependency(dependency_id)
-                except Exception as exc:
-                    failure = failure or exc
-        if failure is not None:
-            raise failure
+        unload = getattr(value, "unload", None)
+        if callable(unload):
+            unload()
+        else:
+            close = getattr(value, "close", None)
+            if callable(close):
+                close()
+
+        dependencies = self._dependencies.pop(asset_id, ())
+        record.value = None
+        record.object_id = None
+        record.state = ResourceState.UNLOADED
+        record.external_references = 0
+        record.dependency_references = 0
+        record.generation += 1
+
+        failures = []
+        for dependency_id in reversed(dependencies):
+            owners = self._dependents.get(dependency_id)
+            if owners is not None:
+                owners.discard(asset_id)
+                if not owners:
+                    self._dependents.pop(dependency_id, None)
+            try:
+                self._release_dependency(dependency_id)
+            except Exception as exc:
+                failures.append(exc)
+        if failures:
+            raise ExceptionGroup(
+                f"Resource unloaded but dependency cleanup failed for {asset_id}",
+                failures,
+            )
         return True
 
     def _validate_replacement(self, definition: ResourceDefinition,
