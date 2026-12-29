@@ -169,7 +169,7 @@ class EngineRuntime(Lifecycle):
         started = []
         try:
             for system in self.system_registry.snapshot():
-                if system.state is LifecycleState.INITIALIZED:
+                if system.state in (LifecycleState.INITIALIZED, LifecycleState.STOPPED):
                     system.start()
                     started.append(system)
         except BaseException:
