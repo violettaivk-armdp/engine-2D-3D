@@ -3,6 +3,8 @@
 from enum import Enum
 from typing import Any, Protocol, runtime_checkable
 
+from core.identifiers import ResourceObjectId
+
 
 class ResourceState(str, Enum):
     REGISTERED = "registered"
@@ -20,11 +22,12 @@ class Resource(Protocol):
 
 
 class ResourceRecord:
-    __slots__ = ("asset_id", "source", "resource_type", "state", "value",
+    __slots__ = ("asset_id", "object_id", "source", "resource_type", "state", "value",
                  "error", "references", "generation")
 
     def __init__(self, asset_id, source, resource_type):
         self.asset_id = asset_id
+        self.object_id: ResourceObjectId | None = None
         self.source = source
         self.resource_type = resource_type
         self.state = ResourceState.REGISTERED
