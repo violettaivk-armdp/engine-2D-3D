@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from core.platforms import PlatformProfile
+from core.platforms import PlatformProfile, detect_platform
 from core.input import InputSnapshot
 
 Orientation = Literal["landscape", "portrait", "square"]
@@ -191,15 +191,45 @@ def compute_cover_display(
     )
 
 
+ApplicationHostFactory = Any
+_application_host_adapters: dict[str, ApplicationHostFactory] = {}
+
+
+def register_application_host_adapter(
+    profile: PlatformProfile,
+    factory: ApplicationHostFactory,
+) -> None:
+    """Register an explicit backend factory for an otherwise unsupported profile."""
+    if profile.supported:
+        raise ValueError("adapters may only be registered for unsupported profiles")
+    if not callable(factory):
+        raise TypeError("application host adapter factory must be callable")
+    _application_host_adapters[profile.name] = factory
+
+
+def unregister_application_host_adapter(profile: PlatformProfile) -> bool:
+    """Remove a previously registered adapter; return whether one existed."""
+    return _application_host_adapters.pop(profile.name, None) is not None
+
+
 def create_application_host(
     config: HostConfig | None = None,
     profile: PlatformProfile | None = None,
 ) -> ApplicationHost:
-    """Construct the platform host for the current (or overridden) profile.
+    """Construct a host only when the selected profile has an explicit backend.
 
-    Import of the Pygame backend is deferred so pure unit tests can use the API
-    types without pulling SDL into the process.
+    Supported profiles use the built-in Pygame backend. Unsupported profiles
+    require an adapter registered for that exact profile name.
     """
+    profile = profile or detect_platform()
+    if not profile.supported:
+        factory = _application_host_adapters.get(profile.name)
+        if factory is None:
+            raise RuntimeError(
+                f"platform {profile.name!r} is not supported and has no registered application host adapter"
+            )
+        return factory(config=config, profile=profile)
+
     from core.platforms.pygame_host import PygameApplicationHost
 
     return PygameApplicationHost(config=config, profile=profile)
@@ -215,4 +245,6 @@ __all__ = [
     "PointerSample",
     "compute_cover_display",
     "create_application_host",
+    "register_application_host_adapter",
+    "unregister_application_host_adapter",
 ]
