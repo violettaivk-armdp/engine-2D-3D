@@ -23,7 +23,6 @@ class DependencyContainer:
         self._owned: dict[int, object] = {}
         self._instance_keys: dict[int, set[object]] = {}
         self._dependencies: dict[int, set[int]] = {}
-        self._declared_dependencies: dict[int, set[int]] = {}
         self._declared_edges: dict[int, dict[object, set[int]]] = {}
         self._runtime_dependencies: dict[int, set[int]] = {}
         self._frames: list[list[object]] = []
@@ -160,7 +159,6 @@ class DependencyContainer:
                 self._owned.clear()
                 self._instance_keys.clear()
                 self._dependencies.clear()
-                self._declared_dependencies.clear()
                 self._declared_edges.clear()
                 self._runtime_dependencies.clear()
                 self._instances.clear()
@@ -192,7 +190,6 @@ class DependencyContainer:
         self._owned[instance_id] = instance
         self._instance_keys.setdefault(instance_id, set()).add(key)
         self._dependencies.setdefault(instance_id, set())
-        self._declared_dependencies.setdefault(instance_id, set())
         self._runtime_dependencies.setdefault(instance_id, set())
 
     def _capture_dependency(self, instance: object) -> None:
@@ -213,7 +210,6 @@ class DependencyContainer:
             self._declared_edges.setdefault(owner_id, {}).setdefault(owner_key, set()).add(
                 dependency_id
             )
-            self._declared_dependencies.setdefault(owner_id, set()).add(dependency_id)
             self._dependencies.setdefault(owner_id, set()).add(dependency_id)
 
     def _link_declared_dependencies(self, key: object, instance: object) -> None:
@@ -261,7 +257,6 @@ class DependencyContainer:
                     ):
                         declared[instance_id].add(id(dependency))
 
-        self._declared_dependencies = declared
         self._dependencies = {
             instance_id: (
                 self._runtime_dependencies.get(instance_id, set())
@@ -281,10 +276,9 @@ class DependencyContainer:
         self._owned.pop(instance_id, None)
         self._instance_keys.pop(instance_id, None)
         self._dependencies.pop(instance_id, None)
-        self._declared_dependencies.pop(instance_id, None)
         self._declared_edges.pop(instance_id, None)
         self._runtime_dependencies.pop(instance_id, None)
-        for graph in (self._dependencies, self._declared_dependencies, self._runtime_dependencies):
+        for graph in (self._dependencies, self._runtime_dependencies):
             for dependencies in graph.values():
                 dependencies.discard(instance_id)
         for key, instance in tuple(self._instances.items()):
