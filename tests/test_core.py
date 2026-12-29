@@ -5,9 +5,10 @@ import unittest
 from core import (
     Configuration, ConfigField, DependencyContainer, EntityId, Err, Event,
     EventHub, EventQueue, FixedStepAccumulator, Lifecycle, LifecycleState,
-    MonotonicClock, Ok, Phase, Scheduler, TimeStep,
+    EngineRuntime, MonotonicClock, Ok, Phase, Scheduler, TimeStep,
 )
 from core.errors import DependencyCycleError, MissingDependencyError
+from render.resources import GpuResource
 
 
 class CoreContractsTests(unittest.TestCase):
@@ -92,5 +93,30 @@ class CoreContractsTests(unittest.TestCase):
         self.assertTrue(TimeStep.fixed_step(1 / 60).fixed)
 
 
+    def test_runtime_queues_events_and_runs_frame_phases(self):
+        runtime = EngineRuntime()
+        received = []
+        phases = []
+        runtime.subscribe('input', lambda event: received.append(event.payload))
+        runtime.scheduler.schedule(lambda dt: phases.append(('update', dt)), Phase.UPDATE)
+        runtime.scheduler.schedule(lambda dt: phases.append(('render', dt)), Phase.RENDER)
+        runtime.initialize()
+        runtime.start()
+        runtime.post('input', {'key': 'space'})
+        step = runtime.advance(0.025)
+        runtime.render_phase(step.delta)
+        self.assertEqual(received, [{'key': 'space'}])
+        self.assertEqual(phases, [('update', 0.025), ('render', 0.025)])
+        self.assertEqual(runtime.frame, 1)
+        runtime.dispose()
+
+    def test_gpu_resource_uses_shared_identity_and_disposes_once(self):
+        released = []
+        resource = GpuResource('texture', lambda: released.append(True))
+        identifier = resource.resource_id
+        resource.dispose()
+        resource.dispose()
+        self.assertEqual(identifier.kind, 'texture')
+        self.assertEqual(len(released), 1)
 if __name__ == "__main__":
     unittest.main()
