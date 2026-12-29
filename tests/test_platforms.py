@@ -16,7 +16,7 @@ from core.platforms import (
     detect_platform,
 )
 from core.platforms.frame_diagnostics import FrameDiagnostics
-from core.platforms.pygame_host import PygameApplicationHost, _load_gl_api
+from core.platforms.pygame_host import _load_gl_api
 from core.platforms.host_api import (
     FrameInput,
     HostConfig,
@@ -127,7 +127,7 @@ class PlatformContractsTests(unittest.TestCase):
         self.assertEqual(frame.fingers_released, frozenset({21, 22}))
         self.assertEqual(dict(frame.fingers), {})
         self.assertTrue(frame.focus_lost)
-        self.assertFalse(frame.snapshot.buttons_down)
+        self.assertFalse(frame.snapshot.mouse_buttons_down)
 
     def test_multiple_touch_edges_are_preserved_in_event_order(self):
         host = create_application_host(profile=WINDOWS_PROFILE)
