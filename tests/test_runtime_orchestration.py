@@ -37,6 +37,19 @@ class RuntimeOrchestrationTests(unittest.TestCase):
         self.assertTrue(all(item[2] == 0.25 for item in calls))
         runtime.dispose()
 
+    def test_system_lifecycle_restarts_when_runtime_restarts(self):
+        calls = []
+        runtime = EngineRuntime(world=object())
+        runtime.register_system(RecordingSystem("update", calls))
+        runtime.initialize()
+        runtime.start()
+        runtime.advance(0.1)
+        runtime.stop()
+        runtime.start()
+        runtime.advance(0.1)
+        self.assertEqual(len(calls), 2)
+        runtime.dispose()
+
     def test_runtime_rejects_system_execution_without_world(self):
         runtime = EngineRuntime()
         runtime.register_system(RecordingSystem("update", []))
