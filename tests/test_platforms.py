@@ -80,6 +80,14 @@ class PlatformContractsTests(unittest.TestCase):
         self.assertEqual(display.physical_size, (1920, 1080))
         self.assertAlmostEqual(display.scale * display.logical_width, 1920, delta=1)
 
+    def test_cover_display_preserves_android_safe_area_metrics(self):
+        display = compute_cover_display(
+            1080, 2400, 960, 640, dpi=320,
+            safe_area=(0, 72, 0, 96),
+        )
+        self.assertEqual(display.safe_area, (0.0, 72.0, 0.0, 96.0))
+        self.assertEqual(display.dpi, 320)
+
     def test_input_snapshot_is_immutable_and_validated(self):
         snapshot = InputSnapshot({"a"}, {1}, {"move_x": 0.5})
         self.assertIn("a", snapshot.keys_down)
