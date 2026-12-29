@@ -1,0 +1,95 @@
+"""Platform contracts mirrored from the TrueViolet platform subsystem."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from core.input import InputSnapshot
+from core.platforms import (
+    ANDROID_PROFILE,
+    WINDOWS_PROFILE,
+    configure_graphics_environment,
+    detect_platform,
+)
+from core.platforms.frame_diagnostics import FrameDiagnostics
+from core.platforms.host_api import HostConfig, compute_cover_display, create_application_host
+
+
+class PlatformContractsTests(unittest.TestCase):
+    def test_platform_override_selects_profiles(self):
+        with patch.dict(os.environ, {"TRUEVIOLET_PLATFORM": "android"}):
+            self.assertEqual(detect_platform(), ANDROID_PROFILE)
+        with patch.dict(os.environ, {"TRUEVIOLET_PLATFORM": "windows"}):
+            self.assertEqual(detect_platform(), WINDOWS_PROFILE)
+
+    def test_android_selects_egl_without_overriding_explicit_backend(self):
+        with patch.dict(os.environ, {}, clear=True):
+            configure_graphics_environment(ANDROID_PROFILE)
+            self.assertEqual(os.environ["PYOPENGL_PLATFORM"], "egl")
+        with patch.dict(os.environ, {"PYOPENGL_PLATFORM": "custom"}):
+            configure_graphics_environment(ANDROID_PROFILE)
+            self.assertEqual(os.environ["PYOPENGL_PLATFORM"], "custom")
+
+    def test_cover_mapping_preserves_uniform_scale(self):
+        display = compute_cover_display(1920, 1080, 960, 640)
+        self.assertEqual(display.orientation, "landscape")
+        self.assertEqual(display.physical_size, (1920, 1080))
+        self.assertAlmostEqual(display.scale * display.logical_width, 1920, delta=1)
+
+    def test_input_snapshot_is_immutable_and_validated(self):
+        snapshot = InputSnapshot({"a"}, {1}, {"move_x": 0.5})
+        self.assertIn("a", snapshot.keys_down)
+        with self.assertRaises(TypeError):
+            snapshot.axes["move_x"] = 0.0
+        with self.assertRaises(ValueError):
+            InputSnapshot(axes={"move_x": 2.0})
+
+    def test_host_factory_is_lazy(self):
+        host = create_application_host(HostConfig(title="test"), WINDOWS_PROFILE)
+        self.assertFalse(host.running)
+        self.assertEqual(host.config.title, "test")
+
+    def test_frame_diagnostics_are_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "frames.jsonl"
+            with patch.dict(os.environ, {}, clear=True):
+                diagnostics = FrameDiagnostics(
+                    SimpleNamespace(name="windows", graphics_api="opengl"),
+                    object(),
+                    path,
+                )
+                self.assertFalse(diagnostics.enabled)
+                diagnostics.close()
+            self.assertFalse(path.exists())
+
+    def test_frame_diagnostics_environment_override_records_frames(self):
+        class FakeGL:
+            GL_VENDOR = 1
+            GL_RENDERER = 2
+            GL_VERSION = 3
+
+            def glGetString(self, key):
+                return {1: b"vendor", 2: b"renderer", 3: b"OpenGL 3.3"}[key]
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "frames.jsonl"
+            with patch.dict(os.environ, {"TRUEVIOLET_FRAME_DIAGNOSTICS": "1"}):
+                diagnostics = FrameDiagnostics(
+                    SimpleNamespace(name="windows", graphics_api="opengl"),
+                    FakeGL(),
+                    path,
+                )
+                diagnostics.begin_frame(1, 1 / 60)
+                diagnostics.phase("render", 1_000_000)
+                diagnostics.end_frame(2_000_000, 3_000_000)
+                diagnostics.close()
+            records = path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(records), 2)
+            self.assertIn('"event":"frame"', records[1])
+
+
+if __name__ == "__main__":
+    unittest.main()
