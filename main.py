@@ -156,6 +156,15 @@ def init_gles():
     return api
 
 
+def invalidate_fbo(api, framebuffer):
+    inv = api.get('invalidate_framebuffer')
+    if inv is None:
+        return
+    api['bind_fbo'](GL_FRAMEBUFFER, framebuffer)
+    attachments = (ctypes.c_uint * 1)(GL_COLOR)
+    inv(GL_FRAMEBUFFER, 1, attachments)
+
+
 def gl_text(api, key):
     value = api['get_string'](key)
     return value.decode('utf-8', 'replace') if value else 'unknown'
@@ -504,10 +513,7 @@ class CrtPass:
         self._frame_counter = 0
 
     def _invalidate(self, fbo):
-        inv = self.api.get('invalidate_framebuffer')
-        if inv is not None:
-            att = (ctypes.c_uint * 1)(GL_COLOR)
-            inv(GL_FRAMEBUFFER, 1, att)
+        invalidate_fbo(self.api, fbo)
 
     def present(self, quad, framebuffer=0, force_glow=False):
         api, (w, h) = self.api, self.size
@@ -762,7 +768,7 @@ def main():
             quad.draw(post_program)
             # scene FBO больше не нужен до следующего кадра
             api['bind_fbo'](GL_FRAMEBUFFER, target.framebuffer)
-            invalidate_fbo(target.framebuffer)
+            invalidate_fbo(api, target.framebuffer)
 
             if use_crt:
                 tube.present(quad)         # PASS 3: кинескоп (glow кэшируется)
