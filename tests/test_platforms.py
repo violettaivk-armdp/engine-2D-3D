@@ -103,6 +103,25 @@ class PlatformContractsTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             frame.fingers[9] = (90.0, 10.0)
 
+    def test_shutdown_is_terminal_and_host_cannot_restart(self):
+        host = create_application_host(profile=WINDOWS_PROFILE)
+        host.shutdown()
+
+        self.assertFalse(host.running)
+        with patch("core.platforms.pygame_host.configure_graphics_environment") as configure:
+            with self.assertRaisesRegex(RuntimeError, "cannot be restarted"):
+                host.start()
+        configure.assert_not_called()
+        self.assertFalse(host.running)
+
+    def test_repeated_start_while_running_is_idempotent(self):
+        host = create_application_host(profile=WINDOWS_PROFILE)
+        host._started = True
+        with patch("core.platforms.pygame_host.configure_graphics_environment") as configure:
+            host.start()
+        configure.assert_not_called()
+        self.assertTrue(host.running)
+
     def test_host_factory_is_lazy(self):
         host = create_application_host(HostConfig(title="test"), WINDOWS_PROFILE)
         self.assertFalse(host.running)
