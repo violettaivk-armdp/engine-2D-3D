@@ -94,8 +94,12 @@ class CoreContractsTests(unittest.TestCase):
 
         component = Component()
         component.initialize()
+        with self.assertRaisesRegex(RuntimeError, "partial cleanup"):
+            component.dispose()
+        self.assertEqual(component.state, LifecycleState.DISPOSE_FAILED)
         component.dispose()
         self.assertEqual(component.state, LifecycleState.DISPOSED)
+        self.assertEqual(component.attempts, 2)
 
     def test_lifecycle_failed_cleanup_resumes_and_runs_completed_steps_once(self):
         calls = []
