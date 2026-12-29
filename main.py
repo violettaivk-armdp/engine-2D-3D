@@ -912,6 +912,8 @@ def main():
                         target = get_resource('target')
                         background = get_resource('background')
                         tube = get_resource('crt')
+                        scene_uniforms['uResolution'] = (float(w), float(h))
+                        post_uniforms['uResolution'] = (float(w), float(h))
                         print(f'Resized → {w}×{h}')
 
             runtime.advance(dt)
