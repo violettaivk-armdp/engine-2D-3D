@@ -28,7 +28,7 @@ class ResourceHandle:
     def object_id(self) -> ResourceObjectId:
         if self._released:
             raise RuntimeError(f"Released resource handle: {self.asset_id}")
-        return self._manager.object_id_of(self.asset_id)
+        return self._manager.object_id_of(self.asset_id, self._generation)
 
     @property
     def value(self) -> Any:

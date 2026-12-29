@@ -162,12 +162,12 @@ class ResourceManager:
             finally:
                 self._closed = True
 
-    def object_id_of(self, asset_id: AssetId) -> ResourceObjectId:
+    def object_id_of(self, asset_id: AssetId, generation: int) -> ResourceObjectId:
         with self._lock:
             record = self._records.get(asset_id)
-            if record is None or record.state is not ResourceState.LOADED:
-                raise KeyError(f"Resource is not loaded: {asset_id}")
-            return record.object_id
+            if not self._is_handle_valid(asset_id, generation):
+                raise RuntimeError(f"Stale resource handle: {asset_id}")
+            return self._records[asset_id].object_id
 
     def state_of(self, asset_id: AssetId) -> ResourceState | None:
         with self._lock:
