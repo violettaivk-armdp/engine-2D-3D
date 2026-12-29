@@ -12,8 +12,10 @@ from .scene_transition_queue import SceneTransitionQueue
 class SceneManager:
     def __init__(self, factory: SceneFactory | None = None,
                  transition_queue: SceneTransitionQueue | None = None) -> None:
-        self.factory = factory or SceneFactory()
-        self.transitions = transition_queue or SceneTransitionQueue()
+        self.factory = factory if factory is not None else SceneFactory()
+        self.transitions = (
+            transition_queue if transition_queue is not None else SceneTransitionQueue()
+        )
         self._active: Scene | None = None
         self._lock = RLock()
         self._committing = False
