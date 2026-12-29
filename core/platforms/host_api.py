@@ -74,7 +74,7 @@ class PointerSample:
     down: bool = True
     # Optional ordered edge metadata. None preserves older/custom host adapters.
     # It prevents press+release or multiple clicks inside one poll being collapsed.
-    phase: Literal["down", "move", "up"] | None = None
+    phase: Literal["down", "move", "up", "cancel"] | None = None
     button: int = 0  # physical mouse button for down/up; zero for touch/motion
 
 
