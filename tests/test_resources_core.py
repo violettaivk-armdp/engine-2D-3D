@@ -279,13 +279,44 @@ class ResourcePipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.resolver.resolve("../outside.txt")
 
-    def test_dependency_cycle_is_rejected_at_load(self):
+    def test_single_registration_rejects_unknown_dependency_atomically(self):
+        asset_id = AssetId("asset", "orphan")
+        missing_id = AssetId("asset", "missing")
+        definition = ResourceDefinition(
+            asset_id, "base.txt", "text", dependencies=(missing_id,))
+
+        with self.assertRaisesRegex(KeyError, "Unknown dependency"):
+            self.manager.register(definition)
+
+        self.assertFalse(self.manager.registry.contains(asset_id))
+
+    def test_single_registration_rejects_dependency_cycle_atomically(self):
         first = AssetId("asset", "first")
         second = AssetId("asset", "second")
-        self.manager.register(ResourceDefinition(first, "base.txt", "text", dependencies=(second,)))
-        self.manager.register(ResourceDefinition(second, "derived.txt", "text", dependencies=(first,)))
-        with self.assertRaisesRegex(RuntimeError, "Cyclic resource dependency"):
-            self.manager.load(first)
+        self.manager.register(ResourceDefinition(second, "derived.txt", "text"))
+        self.manager.register(ResourceDefinition(
+            first, "base.txt", "text", dependencies=(second,)))
+
+        with self.assertRaisesRegex(ValueError, "Resource dependency cycle"):
+            self.manager.register(ResourceDefinition(
+                second, "derived.txt", "text", dependencies=(first,)),
+                replace=True)
+
+        self.assertEqual(self.manager.registry.get(second).dependencies, ())
+        self.assertEqual(self.manager.registry.get(first).dependencies, (second,))
+
+    def test_single_registration_accepts_existing_dependencies(self):
+        dependency_id = AssetId("asset", "dependency")
+        parent_id = AssetId("asset", "parent")
+        self.manager.register(ResourceDefinition(
+            dependency_id, "base.txt", "text"))
+        self.manager.register(ResourceDefinition(
+            parent_id, "derived.txt", "text", dependencies=(dependency_id,)))
+
+        handle = self.manager.load(parent_id)
+        self.assertEqual(handle.value, "derived")
+        self.assertEqual(self.manager.dependencies_of(parent_id), (dependency_id,))
+        handle.release()
 
 
 if __name__ == "__main__":
