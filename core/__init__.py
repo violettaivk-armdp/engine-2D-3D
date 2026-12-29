@@ -1,8 +1,16 @@
 """Stable public contracts for engine-independent infrastructure."""
 
+from .types import (
+    T, EventHandler, SupportsUpdate, ClockProtocol, Disposable,
+    Configurable, ReadOnlyMapping, JsonValue, ConfigurationValues,
+)
 from .identifiers import Identifier, EntityId, ResourceId, GameObjectId
 from .result import Result, Ok, Err
-from .errors import EngineError, ConfigurationError
+from .errors import (
+    EngineError, ConfigurationError, DuplicateRegistrationError,
+    MissingDependencyError, DependencyCycleError, LifecycleError,
+    SchedulerError, EventDispatchError,
+)
 from .configuration import Configuration, ConfigField
 from .clock import MonotonicClock, Stopwatch
 from .timestep import TimeStep, FixedStepAccumulator
@@ -13,11 +21,15 @@ from .lifecycle import Lifecycle, LifecycleState
 from .dependency_container import DependencyContainer, Lifetime
 
 __all__ = [
+    "T", "EventHandler", "SupportsUpdate", "ClockProtocol", "Disposable",
+    "Configurable", "ReadOnlyMapping", "JsonValue", "ConfigurationValues",
     "Identifier", "EntityId", "ResourceId", "GameObjectId",
     "Result", "Ok", "Err", "EngineError", "ConfigurationError",
-    "Configuration", "ConfigField", "MonotonicClock", "Stopwatch",
-    "TimeStep", "FixedStepAccumulator", "Scheduler", "ScheduledTask",
-    "TaskHandle", "Phase", "Event", "EventHub", "Subscription",
-    "EventQueue", "Lifecycle", "LifecycleState", "DependencyContainer",
-    "Lifetime",
+    "DuplicateRegistrationError", "MissingDependencyError",
+    "DependencyCycleError", "LifecycleError", "SchedulerError",
+    "EventDispatchError", "Configuration", "ConfigField",
+    "MonotonicClock", "Stopwatch", "TimeStep", "FixedStepAccumulator",
+    "Scheduler", "ScheduledTask", "TaskHandle", "Phase", "Event",
+    "EventHub", "Subscription", "EventQueue", "Lifecycle",
+    "LifecycleState", "DependencyContainer", "Lifetime",
 ]
