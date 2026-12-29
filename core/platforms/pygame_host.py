@@ -98,10 +98,10 @@ class PygameApplicationHost:
         return self._started and not self._closed and not self._quit
 
     def start(self) -> None:
-        if self._closed:
-            raise RuntimeError("ApplicationHost cannot be restarted after shutdown")
         if self._started:
             return
+        if self._closed:
+            self._reset_runtime_state()
         configure_graphics_environment(self._profile)
         import OpenGL
 
@@ -121,6 +121,8 @@ class PygameApplicationHost:
             pygame.quit()
             self._pg = None
             self._gl = None
+            self._screen = None
+            self._viewport = None
             raise
         self._started = True
         self._refresh_display()
@@ -295,6 +297,29 @@ class PygameApplicationHost:
         self._pg = None
         self._gl = None
         self._screen = None
+        self._viewport = None
+
+    def _reset_runtime_state(self) -> None:
+        self._closed = False
+        self._quit = False
+        self._started = False
+        self._suspended = False
+        self._resize_pending = False
+        self._keys.clear()
+        self._mouse_buttons.clear()
+        self._fingers.clear()
+        self._mouse_x = float(self._config.design_width) * 0.5
+        self._mouse_y = float(self._config.design_height) * 0.5
+        self._display = compute_cover_display(
+            self._config.width,
+            self._config.height,
+            self._config.design_width,
+            self._config.design_height,
+        )
+        self._pg = None
+        self._gl = None
+        self._screen = None
+        self._viewport = None
 
     def physical_to_logical(self, x: float, y: float) -> tuple[float, float]:
         scale = self._display.scale
