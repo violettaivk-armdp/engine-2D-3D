@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
+import warnings
 from dataclasses import dataclass
 from typing import Literal
 
@@ -108,8 +109,29 @@ def configure_graphics_environment(profile: PlatformProfile | None = None) -> No
     backend does not exist; EGL/GLES must be selected.
     """
     profile = profile or detect_platform()
-    if profile.pyopengl_platform and not os.environ.get("PYOPENGL_PLATFORM"):
-        os.environ["PYOPENGL_PLATFORM"] = profile.pyopengl_platform
+    backend = profile.pyopengl_platform
+    if not backend:
+        return
+
+    if "OpenGL" in sys.modules:
+        configured = os.environ.get("PYOPENGL_PLATFORM")
+        if configured != backend:
+            warnings.warn(
+                "PyOpenGL was imported before the platform backend was configured; "
+                f"the active backend cannot be changed to {backend!r}. Import "
+                "core.platforms before any OpenGL package.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        return
+
+    if not os.environ.get("PYOPENGL_PLATFORM"):
+        os.environ["PYOPENGL_PLATFORM"] = backend
+
+
+# PyOpenGL selects its platform plugin on first import, so configure the detected
+# target as soon as the platform package is imported (before host startup).
+configure_graphics_environment()
 
 
 def __getattr__(name: str):
