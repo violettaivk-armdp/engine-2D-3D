@@ -1,6 +1,6 @@
 """Logical resource definition registry."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Iterator
 
 from .resource_id import ResourceId
@@ -11,7 +11,14 @@ class ResourceDefinition:
     resource_id: ResourceId
     source: str
     resource_type: str
-    metadata: dict[str, Any] | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+    dependencies: tuple[ResourceId, ...] = ()
+
+    def __post_init__(self):
+        if self.resource_id in self.dependencies:
+            raise ValueError("A resource cannot depend on itself")
+        if len(self.dependencies) != len(set(self.dependencies)):
+            raise ValueError("Resource dependencies must be unique")
 
 
 class ResourceRegistry:
