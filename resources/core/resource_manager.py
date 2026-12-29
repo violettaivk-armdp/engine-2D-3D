@@ -3,6 +3,8 @@
 from threading import RLock
 from typing import Any
 
+from core.identifiers import ResourceObjectId
+
 from .asset_manifest import AssetManifest
 from .asset_resolver import AssetResolver
 from .resource import ResourceRecord, ResourceState
@@ -83,6 +85,7 @@ class ResourceManager:
             raise
 
         record.value = value
+        record.object_id = ResourceObjectId.new(definition.resource_type)
         record.state = ResourceState.LOADED
         record.references = 1
         record.generation += 1
@@ -124,6 +127,7 @@ class ResourceManager:
                 failure = exc
             finally:
                 record.value = None
+                record.object_id = None
                 record.state = ResourceState.UNLOADED
                 record.references = 0
                 record.generation += 1
@@ -157,6 +161,13 @@ class ResourceManager:
                 self.unload_all()
             finally:
                 self._closed = True
+
+    def object_id_of(self, asset_id: AssetId) -> ResourceObjectId:
+        with self._lock:
+            record = self._records.get(asset_id)
+            if record is None or record.state is not ResourceState.LOADED:
+                raise KeyError(f"Resource is not loaded: {asset_id}")
+            return record.object_id
 
     def state_of(self, asset_id: AssetId) -> ResourceState | None:
         with self._lock:

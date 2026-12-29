@@ -2,6 +2,8 @@
 
 from typing import Any, TYPE_CHECKING
 
+from core.identifiers import ResourceObjectId
+
 if TYPE_CHECKING:
     from .resource_manager import ResourceManager
     from .asset_id import AssetId
@@ -21,6 +23,12 @@ class ResourceHandle:
     def is_valid(self) -> bool:
         return not self._released and self._manager._is_handle_valid(
             self.asset_id, self._generation)
+
+    @property
+    def object_id(self) -> ResourceObjectId:
+        if self._released:
+            raise RuntimeError(f"Released resource handle: {self.asset_id}")
+        return self._manager.object_id_of(self.asset_id)
 
     @property
     def value(self) -> Any:
