@@ -98,6 +98,8 @@ class PygameApplicationHost:
         return self._started and not self._closed and not self._quit
 
     def start(self) -> None:
+        if self._closed:
+            raise RuntimeError("ApplicationHost cannot be restarted after shutdown")
         if self._started:
             return
         configure_graphics_environment(self._profile)
