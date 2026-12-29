@@ -29,6 +29,7 @@ from pygame.locals import (
     K_ESCAPE, K_SPACE, K_r, K_TAB, K_c, K_v, MOUSEBUTTONDOWN
 )
 from core import EngineRuntime, Phase
+from resources.core import AssetId, AssetResolver, ResourceDefinition, ResourceManager
 from render.resources import GpuResource
 from render.core.trueviolet_core import CORE_GLSL
 from scenes import scene_landscape
@@ -529,14 +530,12 @@ def create_resources(api, w, h):
     return target, scene_uniforms, post_uniforms
 
 
-def bake_grade_lut(api, quad):
+def bake_grade_lut(api, quad, program):
     """Один раз при запуске: запекает цветокор в текстуру 1024x32."""
     lut = RenderTarget(api, 1024, 32)
-    program = compile_program(api, VERTEX_SHADER_300, LUT_FRAGMENT)
     lut.bind()
     set_uniforms(api, program, {'uStrength': float(color_grade.STRENGTH)})
     quad.draw(program)
-    api['delete_program'](program)
     api['bind_texture'](GL_TEXTURE_2D, lut.texture)
     for pname in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
         api['tex_parameter'](GL_TEXTURE_2D, pname, GL_LINEAR)
@@ -679,6 +678,73 @@ class Background:
             self.target.release()
 
 
+
+
+class _ManagedValue:
+    def __init__(self, value, release=None):
+        self.value = value
+        self._release = release or getattr(value, 'release', None)
+
+    def unload(self):
+        if self._release is not None:
+            release, self._release = self._release, None
+            release()
+
+
+class _FactoryLoader:
+    resource_type = 'runtime-factory'
+
+    def load(self, source, metadata=None):
+        factory = (metadata or {}).get('factory')
+        if not callable(factory):
+            raise TypeError('Runtime resource definition requires a factory')
+        value = factory()
+        return value if isinstance(value, _ManagedValue) else _ManagedValue(value)
+
+
+def _managed_program(api, vertex_source, fragment_source):
+    program = compile_program(api, vertex_source, fragment_source)
+    return _ManagedValue(program, lambda: api['delete_program'](program))
+
+
+def create_resource_manager(api, width, height):
+    manager = ResourceManager(AssetResolver(scene_landscape.PROJECT_ROOT))
+    manager.loaders.register(_FactoryLoader())
+
+    def define(name, factory, dependencies=()):
+        asset_id = AssetId('demo', name)
+        manager.register(ResourceDefinition(
+            asset_id, f'runtime/{name}', 'runtime-factory',
+            metadata={'factory': factory}, dependencies=tuple(dependencies)))
+        return asset_id
+
+    quad_id = define('fullscreen-quad', lambda: FullscreenQuad(api))
+    landscape_id = define('shader-landscape', lambda: _managed_program(api, VERTEX_SHADER_300, LANDSCAPE_FRAGMENT))
+    planet_id = define('shader-planet', lambda: _managed_program(api, VERTEX_SHADER_300, SCENE_FRAGMENT))
+    post_id = define('shader-post', lambda: _managed_program(api, VERTEX_SHADER_300, POST_FRAGMENT))
+    glow_id = define('shader-crt-glow', lambda: _managed_program(api, VERTEX_SHADER_300, crt.GLOW))
+    crt_screen_id = define('shader-crt-screen', lambda: _managed_program(api, VERTEX_SHADER_300, crt.SCREEN))
+    lut_id = define('shader-grade-lut', lambda: _managed_program(api, VERTEX_SHADER_300, LUT_FRAGMENT))
+    target_id = define('scene-target', lambda: RenderTarget(api, width, height))
+    background_id = define('landscape-background', lambda: Background(api, manager.get(quad_id).value, width, height), (quad_id,))
+    grade_id = define('grade-lut', lambda: bake_grade_lut(api, manager.get(quad_id).value, manager.get(lut_id).value), (quad_id, lut_id))
+    crt_id = define('crt-pipeline', lambda: CrtPass(api, width, height, glow_program=manager.get(glow_id).value, screen_program=manager.get(crt_screen_id).value), (glow_id, crt_screen_id))
+
+    handles = {}
+    try:
+        for asset_id in (quad_id, landscape_id, planet_id, post_id, glow_id, crt_screen_id, lut_id,
+                         target_id, background_id, grade_id, crt_id):
+            handles[asset_id] = manager.load(asset_id)
+    except BaseException:
+        manager.close()
+        raise
+    return manager, handles, {
+        'quad': quad_id, 'landscape': landscape_id, 'planet': planet_id,
+        'post': post_id, 'target': target_id, 'background': background_id,
+        'grade': grade_id, 'crt': crt_id,
+    }
+
+
 def draw_scene(api, quad, scene, programs, uniforms, background, t):
     """Рисует выбранную сцену (0 — фото-фон, 1 — планета) в текущий FBO."""
     uniforms['uTime'] = t
@@ -695,7 +761,8 @@ def main():
     pygame.init()
     pygame.display.set_caption('TrueViolet Core | Pixel-perfect mobile')
 
-    gpu_cleanup = []
+    resource_manager = None
+    resource_handles = {}
     try:
         # --- GLES 3.0 context ---
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_ES)
@@ -720,32 +787,26 @@ def main():
         api['disable'](GL_DEPTH_TEST)
         api['pixel_store'](GL_UNPACK_ALIGNMENT, 1)
 
-        programs = []
-        for fragment in (LANDSCAPE_FRAGMENT, SCENE_FRAGMENT):
-            program = compile_program(api, VERTEX_SHADER_300, fragment)
-            programs.append(program)
-            gpu_cleanup.append(lambda p=program: api['delete_program'](p))
-        programs = tuple(programs)
+        resource_manager, resource_handles, resource_ids = create_resource_manager(api, w, h)
+        get_resource = lambda key: resource_handles[resource_ids[key]].value
+        programs = (get_resource('landscape'), get_resource('planet'))
+        post_program = get_resource('post')
+        crt_glow_prog = get_resource('crt') .glow_program
+        crt_screen_prog = get_resource('crt').screen_program
+        quad = get_resource('quad')
+        target = get_resource('target')
+        background = get_resource('background')
+        grade = get_resource('grade')
+        scene_uniforms = {'uResolution': (float(w), float(h)), 'uTime': 0.0, 'uPixelSize': PIXEL_SIZE}
+        post_uniforms = {
+            'uResolution': (float(w), float(h)), 'uMatrixSize': float(BAYER_SIZE),
+            'uLevels': float(COLOR_LEVELS), 'uPixelSize': PIXEL_SIZE,
+            'uScene': 0, 'uSnes': 1.0 if SNES_GRADE else 0.0,
+            'uGrade': 1, 'uUseGrade': 0.0,
+        }
         scene = 0
-        post_program = compile_program(api, VERTEX_SHADER_300, POST_FRAGMENT)
-        gpu_cleanup.append(lambda p=post_program: api['delete_program'](p))
-        # CRT-программы создаём один раз и переиспользуем при resize
-        crt_glow_prog = compile_program(api, VERTEX_SHADER_300, crt.GLOW)
-        gpu_cleanup.append(lambda p=crt_glow_prog: api['delete_program'](p))
-        crt_screen_prog = compile_program(api, VERTEX_SHADER_300, crt.SCREEN)
-        gpu_cleanup.append(lambda p=crt_screen_prog: api['delete_program'](p))
-        quad = FullscreenQuad(api)
-        gpu_cleanup.append(quad.release)
-
-        target, scene_uniforms, post_uniforms = create_resources(api, w, h)
-        gpu_cleanup.append(target.release)
-        background = Background(api, quad, w, h)
-        gpu_cleanup.append(background.release)
-        grade = bake_grade_lut(api, quad)   # LUT один раз, не трогаем при resize
-        gpu_cleanup.append(grade.release)
         use_grade = SNES_GRADE
-        tube = CrtPass(api, w, h, glow_program=crt_glow_prog, screen_program=crt_screen_prog)
-        gpu_cleanup.append(lambda: tube.release(delete_programs=False))
+        tube = get_resource('crt')
         use_crt = True
         print('Color grade: universal LUT, strength =', color_grade.STRENGTH)
 
@@ -833,12 +894,22 @@ def main():
                 elif event.type == VIDEORESIZE:
                     w, h = event.w, event.h
                     if w > 0 and h > 0:
-                        target.release()
-                        target, scene_uniforms, post_uniforms = create_resources(api, w, h)
-                        background.release()
-                        background = Background(api, quad, w, h)
-                        tube.release(delete_programs=False)
-                        tube = CrtPass(api, w, h, glow_program=crt_glow_prog, screen_program=crt_screen_prog)
+                        for key in ('crt', 'background', 'target'):
+                            resource_handles[resource_ids[key]].release()
+                        for key, factory in (
+                            ('target', lambda: RenderTarget(api, w, h)),
+                            ('background', lambda: Background(api, quad, w, h)),
+                            ('crt', lambda: CrtPass(api, w, h, glow_program=crt_glow_prog, screen_program=crt_screen_prog)),
+                        ):
+                            asset_id = resource_ids[key]
+                            definition = resource_manager.registry.get(asset_id)
+                            resource_manager.registry.register(ResourceDefinition(
+                                asset_id, definition.source, definition.resource_type,
+                                metadata={'factory': factory}, dependencies=definition.dependencies), replace=True)
+                            resource_handles[asset_id] = resource_manager.load(asset_id)
+                        target = get_resource('target')
+                        background = get_resource('background')
+                        tube = get_resource('crt')
                         print(f'Resized → {w}×{h}')
 
             runtime.advance(dt)
@@ -883,16 +954,11 @@ def main():
         runtime.dispose()
 
     finally:
-        cleanup_errors = []
-        for cleanup in reversed(gpu_cleanup):
+        if resource_manager is not None:
             try:
-                cleanup()
+                resource_manager.close()
             except BaseException as cleanup_error:
-                cleanup_errors.append(cleanup_error)
-        if cleanup_errors:
-            print('GPU cleanup errors:', file=sys.stderr)
-            for cleanup_error in cleanup_errors:
-                print(f'  {cleanup_error!r}', file=sys.stderr)
+                print(f'ResourceManager cleanup error: {cleanup_error!r}', file=sys.stderr)
         pygame.quit()
 
 
