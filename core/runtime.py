@@ -6,6 +6,7 @@ from .event_queue import EventQueue
 from .events import Event, EventHub
 from .lifecycle import Lifecycle
 from .scheduler import Phase, Scheduler
+from .task_system import TaskSystem
 from .timestep import FixedStepAccumulator, TimeStep
 
 
@@ -17,6 +18,7 @@ class EngineRuntime(Lifecycle):
         super().__init__()
         self.clock = MonotonicClock()
         self.scheduler = Scheduler()
+        self.tasks = TaskSystem()
         self.events = EventHub()
         self.event_queue = EventQueue(event_capacity)
         self._last_time = None
@@ -54,6 +56,7 @@ class EngineRuntime(Lifecycle):
                 self.scheduler.run(Phase.FIXED_UPDATE, self._fixed_accumulator.step)
         self.scheduler.run(Phase.UPDATE, step.seconds)
         self.scheduler.run(Phase.POST_UPDATE, step.seconds)
+        self.tasks.update(step.seconds)
         return step
 
     def render_phase(self, delta: float = 0.0) -> None:
@@ -77,5 +80,6 @@ class EngineRuntime(Lifecycle):
 
     def on_dispose(self) -> None:
         self.scheduler.clear()
+        self.tasks.close()
         self.events.clear()
         self.event_queue.clear()

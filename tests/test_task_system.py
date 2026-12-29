@@ -1,0 +1,157 @@
+import threading
+import time
+import unittest
+
+from core.task_system import (
+    TaskSystem, TaskState, TaskExecutionError, delay, join, race,
+)
+
+
+class TaskSystemTests(unittest.TestCase):
+    def setUp(self):
+        self.tasks = TaskSystem(max_workers=2)
+
+    def tearDown(self):
+        self.tasks.close()
+
+    def test_delay_resumes_without_blocking_other_tasks(self):
+        events = []
+
+        def delayed():
+            events.append("start")
+            yield delay(1.0)
+            events.append("finish")
+
+        self.tasks.spawn(delayed)
+        self.tasks.spawn(lambda: events.append("other"))
+        self.tasks.update(0.1)
+        self.assertEqual(events, ["start", "other"])
+        self.tasks.update(0.5)
+        self.assertEqual(events, ["start", "other"])
+        self.tasks.update(0.5)
+        self.assertEqual(events, ["start", "other", "finish"])
+
+    def test_join_returns_child_results(self):
+        def value(number):
+            if False:
+                yield None
+            return number
+
+        first = self.tasks.spawn(value, 2)
+        second = self.tasks.spawn(value, 3)
+        output = []
+
+        def parent():
+            output.extend((yield join(first, second)))
+
+        parent_handle = self.tasks.spawn(parent)
+        self.tasks.update(0.016)
+        self.tasks.update(0.016)
+        self.assertTrue(parent_handle.done)
+        self.assertEqual(output, [2, 3])
+
+    def test_race_returns_first_completed_task(self):
+        slow = self.tasks.spawn(lambda: self._delayed_value(10, 1.0))
+        fast = self.tasks.spawn(lambda: self._delayed_value(20, 0.1))
+        output = []
+
+        def parent():
+            output.append((yield race(slow, fast)))
+
+        parent_handle = self.tasks.spawn(parent)
+        self.tasks.update(0.1)
+        self.tasks.update(0.1)
+        self.tasks.update(0.1)
+        self.assertTrue(parent_handle.done)
+        self.assertEqual(output[0].winner, fast)
+        self.assertEqual(output[0].value, 20)
+
+    @staticmethod
+    def _delayed_value(value, seconds):
+        yield delay(seconds)
+        return value
+
+    def test_cancel_closes_generator_and_runs_finally(self):
+        events = []
+
+        def worker():
+            try:
+                yield delay(10)
+            finally:
+                events.append("closed")
+
+        handle = self.tasks.spawn(worker)
+        self.tasks.update(0)
+        self.assertTrue(handle.cancel())
+        self.tasks.update(0)
+        self.assertEqual(handle.state, TaskState.CANCELLED)
+        self.assertEqual(events, ["closed"])
+
+    def test_join_propagates_child_error(self):
+        def fail():
+            raise ValueError("child failed")
+            yield None
+
+        child = self.tasks.spawn(fail)
+        failures = []
+
+        def parent():
+            try:
+                yield join(child)
+            except TaskExecutionError as exc:
+                failures.append(exc.__cause__)
+
+        parent_handle = self.tasks.spawn(parent)
+        self.tasks.update(0)
+        self.tasks.update(0)
+        self.assertTrue(parent_handle.done)
+        self.assertIsInstance(failures[0], ValueError)
+
+    def test_group_cancels_siblings_after_failure(self):
+        group = self.tasks.group()
+        def fail():
+            raise RuntimeError("failure")
+            yield None
+        def waiting():
+            yield delay(50)
+        failed = group.spawn(fail)
+        sibling = group.spawn(waiting)
+        self.tasks.update(0)
+        self.tasks.update(0)
+        self.assertEqual(failed.state, TaskState.FAILED)
+        self.assertTrue(sibling.cancelled)
+        self.assertEqual(len(group.errors), 1)
+
+    def test_background_operation_does_not_block_update(self):
+        gate = threading.Event()
+        operation = self.tasks.submit_background(lambda: (gate.wait(2), 42)[1])
+        output = []
+
+        def parent():
+            output.append((yield operation))
+
+        handle = self.tasks.spawn(parent)
+        self.tasks.update(0)
+        self.assertFalse(handle.done)
+        gate.set()
+        for _ in range(100):
+            self.tasks.update(0.01)
+            if handle.done:
+                break
+            time.sleep(0.005)
+        self.assertEqual(output, [42])
+
+    def test_completion_callback_and_result(self):
+        completed = []
+        system = TaskSystem(on_completed=lambda handle: completed.append(handle))
+        try:
+            handle = system.spawn(lambda: 7)
+            system.update(0)
+            self.assertEqual(handle.result(), 7)
+            self.assertEqual(completed, [handle])
+        finally:
+            system.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

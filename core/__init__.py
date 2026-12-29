@@ -15,6 +15,9 @@ from .configuration import Configuration, ConfigField
 from .clock import MonotonicClock, Stopwatch
 from .timestep import TimeStep, FixedStepAccumulator
 from .scheduler import Scheduler, ScheduledTask, TaskHandle, Phase
+from .task_system import (TaskSystem, TaskGroup, TaskState, TaskCancelledError,
+                          TaskExecutionError, Delay, Join, Race, RaceResult,
+                          BackgroundOperation, delay, join, race)
 from .events import Event, EventHub, Subscription
 from .event_queue import EventQueue
 from .lifecycle import Lifecycle, LifecycleState
@@ -30,7 +33,10 @@ __all__ = [
     "DependencyCycleError", "LifecycleError", "SchedulerError",
     "EventDispatchError", "Configuration", "ConfigField",
     "MonotonicClock", "Stopwatch", "TimeStep", "FixedStepAccumulator",
-    "Scheduler", "ScheduledTask", "TaskHandle", "Phase", "Event",
+    "Scheduler", "ScheduledTask", "TaskHandle", "Phase", "TaskSystem",
+    "TaskGroup", "TaskState", "TaskCancelledError", "TaskExecutionError",
+    "Delay", "Join", "Race", "RaceResult", "BackgroundOperation",
+    "delay", "join", "race", "Event",
     "EventHub", "Subscription", "EventQueue", "Lifecycle",
     "LifecycleState", "DependencyContainer", "Lifetime", "EngineRuntime",
 ]
