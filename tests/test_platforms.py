@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,6 +16,7 @@ from core.platforms import (
     detect_platform,
 )
 from core.platforms.frame_diagnostics import FrameDiagnostics
+from core.platforms.pygame_host import _load_gl_api
 from core.platforms.host_api import HostConfig, compute_cover_display, create_application_host
 
 
@@ -32,6 +34,38 @@ class PlatformContractsTests(unittest.TestCase):
         with patch.dict(os.environ, {"PYOPENGL_PLATFORM": "custom"}):
             configure_graphics_environment(ANDROID_PROFILE)
             self.assertEqual(os.environ["PYOPENGL_PLATFORM"], "custom")
+
+    def test_android_uses_gles3_bindings(self):
+        sentinel = object()
+        with patch("core.platforms.pygame_host.importlib.import_module", return_value=sentinel) as load:
+            self.assertIs(_load_gl_api(ANDROID_PROFILE), sentinel)
+        load.assert_called_once_with("OpenGL.GLES3")
+
+    def test_android_falls_back_to_previous_gl_binding_when_gles3_is_missing(self):
+        sentinel = object()
+        missing_gles3 = ModuleNotFoundError("missing GLES3", name="OpenGL.GLES3")
+        with patch(
+            "core.platforms.pygame_host.importlib.import_module",
+            side_effect=(missing_gles3, sentinel),
+        ) as load:
+            with self.assertWarns(RuntimeWarning):
+                self.assertIs(_load_gl_api(ANDROID_PROFILE), sentinel)
+        self.assertEqual(
+            [call.args[0] for call in load.call_args_list],
+            ["OpenGL.GLES3", "OpenGL.GL"],
+        )
+
+    def test_windows_keeps_desktop_gl_bindings(self):
+        sentinel = object()
+        with patch("core.platforms.pygame_host.importlib.import_module", return_value=sentinel) as load:
+            self.assertIs(_load_gl_api(WINDOWS_PROFILE), sentinel)
+        load.assert_called_once_with("OpenGL.GL")
+
+    def test_late_backend_configuration_does_not_claim_to_switch_loaded_pyopengl(self):
+        with patch.dict(os.environ, {}, clear=True), patch.dict("sys.modules", {"OpenGL": object()}):
+            with self.assertWarns(RuntimeWarning):
+                configure_graphics_environment(ANDROID_PROFILE)
+            self.assertNotIn("PYOPENGL_PLATFORM", os.environ)
 
     def test_cover_mapping_preserves_uniform_scale(self):
         display = compute_cover_display(1920, 1080, 960, 640)
