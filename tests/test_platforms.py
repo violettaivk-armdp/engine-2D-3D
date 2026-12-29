@@ -81,6 +81,21 @@ class PlatformContractsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             InputSnapshot(axes={"move_x": 2.0})
 
+    def test_frame_input_fingers_are_immutable_and_detached(self):
+        fingers = {7: (12.0, 34.0)}
+        frame = FrameInput(
+            snapshot=InputSnapshot(),
+            display=compute_cover_display(640, 480, 640, 480),
+            fingers=fingers,
+        )
+
+        fingers[8] = (56.0, 78.0)
+        self.assertEqual(dict(frame.fingers), {7: (12.0, 34.0)})
+        with self.assertRaises(TypeError):
+            frame.fingers.clear()
+        with self.assertRaises(TypeError):
+            frame.fingers[9] = (90.0, 10.0)
+
     def test_host_factory_is_lazy(self):
         host = create_application_host(HostConfig(title="test"), WINDOWS_PROFILE)
         self.assertFalse(host.running)
