@@ -36,11 +36,11 @@ class AssetManifest:
     def validate_unique(self) -> None:
         ids = [entry.asset_id for entry in self.assets]
         if len(ids) != len(set(ids)):
-            raise ValueError("Manifest contains duplicate resource IDs")
+            raise ValueError("Manifest contains duplicate asset IDs")
 
     def add(self, entry: AssetEntry) -> None:
         if any(item.asset_id == entry.asset_id for item in self.assets):
-            raise ValueError(f"Duplicate resource ID: {entry.asset_id}")
+            raise ValueError(f"Duplicate asset ID: {entry.asset_id}")
         self.assets.append(entry)
 
     def get(self, asset_id: AssetId) -> AssetEntry:

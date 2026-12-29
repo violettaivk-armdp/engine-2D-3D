@@ -167,7 +167,10 @@ class ResourceManager:
             record = self._records.get(asset_id)
             if not self._is_handle_valid(asset_id, generation):
                 raise RuntimeError(f"Stale resource handle: {asset_id}")
-            return self._records[asset_id].object_id
+            object_id = self._records[asset_id].object_id
+            if object_id is None:
+                raise RuntimeError(f"Loaded resource has no object identity: {asset_id}")
+            return object_id
 
     def state_of(self, asset_id: AssetId) -> ResourceState | None:
         with self._lock:

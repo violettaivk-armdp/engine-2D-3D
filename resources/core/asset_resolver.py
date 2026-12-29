@@ -23,5 +23,5 @@ class AssetResolver:
                 raise ValueError(f"Asset path escapes project root: {source}") from None
         return candidate
 
-    def resolve_id(self, asset_id: AssetId, manifest) -> Path:
+    def resolve_asset_id(self, asset_id: AssetId, manifest) -> Path:
         return self.resolve(manifest.get(asset_id))
