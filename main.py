@@ -791,7 +791,7 @@ def main():
         api['pixel_store'](GL_UNPACK_ALIGNMENT, 1)
 
         resource_manager, resource_handles, resource_ids = create_resource_manager(api, w, h)
-        get_resource = lambda key: resource_handles[resource_ids[key]].value
+        get_resource = lambda key: resource_handles[resource_ids[key]].value.value
         programs = (get_resource('landscape'), get_resource('planet'))
         post_program = get_resource('post')
         crt_glow_prog = get_resource('crt').glow_program
