@@ -36,6 +36,7 @@ class HostConfig:
     gl_major: int | None = None
     gl_minor: int | None = None
     gl_profile: Literal["core", "es"] | None = None
+    fullscreen: bool = False
 
 
 @dataclass(frozen=True, slots=True)
