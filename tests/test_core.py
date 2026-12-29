@@ -608,7 +608,10 @@ class CoreContractsTests(unittest.TestCase):
         container.register("owner", create_owner, dependencies=("declared",))
         container.resolve("owner")
         self.assertEqual(
-            container._declared_dependencies[id(owner)], {id(declared)}
+            container._declared_edges[id(owner)], {"owner": {id(declared)}}
+        )
+        self.assertEqual(
+            container._dependencies[id(owner)], {id(declared), id(dynamic)}
         )
         self.assertEqual(
             container._runtime_dependencies[id(owner)], {id(dynamic)}
@@ -719,7 +722,10 @@ class CoreContractsTests(unittest.TestCase):
         container.register_instance("first", replacement, replace=True, owned=True)
         container._rebuild_declared_edges()
         self.assertEqual(
-            container._declared_dependencies[id(shared)], {id(dependency_b)}
+            container._declared_edges[id(shared)], {"second": {id(dependency_b)}}
+        )
+        self.assertEqual(
+            container._dependencies[id(shared)], {id(dependency_b)}
         )
         container.close()
         self.assertLess(calls.index("shared"), calls.index("B"))
