@@ -135,7 +135,7 @@ class ApplicationHost(Protocol):
         ...
 
     def gl(self) -> Any:
-        """Bound OpenGL module for the active context (PyOpenGL ``GL``)."""
+        """Bound PyOpenGL module matching the active context (GL or GLES3)."""
         ...
 
     def present(self) -> None:
