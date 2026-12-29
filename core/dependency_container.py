@@ -201,7 +201,7 @@ class DependencyContainer:
 
     def _link_instances(self, owner: object, dependency: object) -> None:
         owner_id, dependency_id = id(owner), id(dependency)
-        if owner_id in self._owned and dependency_id in self._owned:
+        if owner_id != dependency_id and owner_id in self._owned and dependency_id in self._owned:
             self._runtime_dependencies.setdefault(owner_id, set()).add(dependency_id)
             self._dependencies.setdefault(owner_id, set()).add(dependency_id)
 
@@ -209,7 +209,7 @@ class DependencyContainer:
         self, owner_key: object, owner: object, dependency: object,
     ) -> None:
         owner_id, dependency_id = id(owner), id(dependency)
-        if owner_id in self._owned and dependency_id in self._owned:
+        if owner_id != dependency_id and owner_id in self._owned and dependency_id in self._owned:
             self._declared_edges.setdefault(owner_id, {}).setdefault(owner_key, set()).add(
                 dependency_id
             )
@@ -254,7 +254,11 @@ class DependencyContainer:
                     continue
                 for dependency_key in entry[2]:
                     dependency = self._instances.get(dependency_key)
-                    if dependency is not None and id(dependency) in self._owned:
+                    if (
+                        dependency is not None
+                        and id(dependency) in self._owned
+                        and id(dependency) != instance_id
+                    ):
                         declared[instance_id].add(id(dependency))
 
         self._declared_dependencies = declared
