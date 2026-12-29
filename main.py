@@ -28,6 +28,8 @@ from pygame.locals import (
     DOUBLEBUF, OPENGL, FULLSCREEN, QUIT, KEYDOWN, VIDEORESIZE,
     K_ESCAPE, K_SPACE, K_r, K_TAB, K_c, K_v, MOUSEBUTTONDOWN
 )
+from core import EngineRuntime, Phase
+from render.resources import GpuResource
 from render.core.trueviolet_core import CORE_GLSL
 from scenes import scene_landscape
 import color_grade
@@ -383,15 +385,24 @@ class RenderTarget:
             raise RuntimeError(f'Framebuffer incomplete: 0x{status:04X}')
         api['bind_fbo'](GL_FRAMEBUFFER, 0)
         api['bind_texture'](GL_TEXTURE_2D, 0)
+        self.owner = GpuResource('render-target', self._release_gpu)
+
+    @property
+    def resource_id(self):
+        return self.owner.resource_id
+
+    def _release_gpu(self):
+        fbo = ctypes.c_uint(self.framebuffer)
+        tex = ctypes.c_uint(self.texture)
+        self.api['delete_fbos'](1, ctypes.byref(fbo))
+        self.api['delete_textures'](1, ctypes.byref(tex))
 
     def bind(self):
         self.api['bind_fbo'](GL_FRAMEBUFFER, self.framebuffer)
         self.api['viewport'](0, 0, self.width, self.height)
 
     def release(self):
-        fbo, tex = ctypes.c_uint(self.framebuffer), ctypes.c_uint(self.texture)
-        self.api['delete_fbos'](1, ctypes.byref(fbo))
-        self.api['delete_textures'](1, ctypes.byref(tex))
+        self.owner.dispose()
 
 
 class FullscreenQuad:
@@ -633,48 +644,83 @@ def main():
         paused = False
         running = True
 
+        runtime = EngineRuntime()
+        runtime.initialize()
+        runtime.start()
+        last_time = runtime.clock.now()
+
+        def stop_application(_event):
+            nonlocal running
+            running = False
+
+        def advance_animation(dt):
+            nonlocal elapsed
+            if not paused:
+                elapsed += dt
+
+        def toggle_pause(_event):
+            nonlocal paused
+            paused = not paused
+
+        def reset_animation(_event):
+            nonlocal elapsed
+            elapsed = 0.0
+
+        def toggle_scene(_event):
+            nonlocal scene
+            scene = 1 - scene
+
+        def toggle_grade(_event):
+            nonlocal use_grade
+            use_grade = not use_grade
+
+        def toggle_crt(_event):
+            nonlocal use_crt
+            use_crt = not use_crt
+            if use_crt:
+                tube._glow_age = 999
+
+        runtime.scheduler.schedule(advance_animation, Phase.UPDATE, name='scene-time')
+        runtime.subscribe('app.quit', stop_application)
+        runtime.subscribe('app.pause.toggle', toggle_pause)
+        runtime.subscribe('app.animation.reset', reset_animation)
+        runtime.subscribe('app.scene.toggle', toggle_scene)
+        runtime.subscribe('app.grade.toggle', toggle_grade)
+        runtime.subscribe('app.crt.toggle', toggle_crt)
+
         print(f'Post FX: Bayer {BAYER_SIZE}×{BAYER_SIZE}, {COLOR_LEVELS} levels, pixel={PIXEL_SIZE:g} (1:1)')
         print('Pixel-perfect: FBO = screen, GL_NEAREST, no stretch')
         print('CRT opt: mediump, 2-tap, glow every', CrtPass.GLOW_EVERY, 'frame(s); anti-shimmer pack on')
 
-        def invalidate_fbo(fbo_id):
-            inv = api.get('invalidate_framebuffer')
-            if inv is not None:
-                att = (ctypes.c_uint * 1)(GL_COLOR)
-                inv(GL_FRAMEBUFFER, 1, att)
-
         while running:
-            dt = min(clock.tick(60) / 1000.0, 0.05)
+            clock.tick(60)
+            now = runtime.clock.now()
+            dt = min(max(now - last_time, 0.0), 0.05)
+            last_time = now
 
             for event in pygame.event.get():
                 if event.type == QUIT:
-                    running = False
+                    runtime.post('app.quit')
                 elif event.type == KEYDOWN:
-                    if event.key == K_ESCAPE:
-                        running = False
-                    elif event.key == K_SPACE:
-                        paused = not paused
-                    elif event.key == K_r:
-                        elapsed = 0.0
-                    elif event.key == K_v:
-                        use_crt = not use_crt
-                        if use_crt:
-                            tube._glow_age = 999  # форсировать glow при включении
-                    elif event.key == K_c:
-                        use_grade = not use_grade
-                    elif event.key == K_TAB:
-                        scene = 1 - scene
+                    actions = {
+                        K_ESCAPE: 'app.quit',
+                        K_SPACE: 'app.pause.toggle',
+                        K_r: 'app.animation.reset',
+                        K_v: 'app.crt.toggle',
+                        K_c: 'app.grade.toggle',
+                        K_TAB: 'app.scene.toggle',
+                    }
+                    action = actions.get(event.key)
+                    if action:
+                        runtime.post(action)
                 elif event.type == MOUSEBUTTONDOWN:
-                    if event.pos[1] < h * 0.15:    # тап по верху экрана
-                        use_grade = not use_grade
-                    elif event.pos[1] > h * 0.85:  # тап по низу экрана
-                        use_crt = not use_crt
-                        if use_crt:
-                            tube._glow_age = 999
+                    if event.pos[1] < h * 0.15:
+                        runtime.post('app.grade.toggle')
+                    elif event.pos[1] > h * 0.85:
+                        runtime.post('app.crt.toggle')
                     else:
-                        scene = 1 - scene
+                        runtime.post('app.scene.toggle')
                 elif event.type == VIDEORESIZE:
-                    # Orientation change / resize → только FBO, программы и LUT не трогаем
                     w, h = event.w, event.h
                     if w > 0 and h > 0:
                         target.release()
@@ -682,13 +728,13 @@ def main():
                         background.release()
                         background = Background(api, quad, w, h)
                         tube.release(delete_programs=False)
-                        tube = CrtPass(api, w, h,
-                                       glow_program=crt_glow_prog,
-                                       screen_program=crt_screen_prog)
+                        tube = CrtPass(api, w, h, glow_program=crt_glow_prog, screen_program=crt_screen_prog)
                         print(f'Resized → {w}×{h}')
 
-            if not paused:
-                elapsed += dt
+            runtime.advance(dt)
+            if not running:
+                break
+            runtime.render_phase(dt)
 
             # PASS 1: SDF scene → FBO (точно w×h)
             target.bind()
@@ -722,7 +768,9 @@ def main():
                 tube.present(quad)         # PASS 3: кинескоп (glow кэшируется)
 
             pygame.display.flip()
+            runtime.late_phase(dt)
 
+        runtime.dispose()
         target.release()
         background.release()
         grade.release()
