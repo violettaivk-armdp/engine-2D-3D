@@ -11,12 +11,13 @@ from core.input import InputSnapshot
 from core.platforms import (
     ANDROID_PROFILE,
     WINDOWS_PROFILE,
+    OTHER_PROFILE,
     configure_graphics_environment,
     detect_platform,
 )
 from core.platforms.frame_diagnostics import FrameDiagnostics
 from core.platforms.pygame_host import _load_gl_api
-from core.platforms.host_api import HostConfig, compute_cover_display, create_application_host
+from core.platforms.host_api import (\n    HostConfig, compute_cover_display, create_application_host,\n    register_application_host_adapter, unregister_application_host_adapter,\n)
 
 
 class PlatformContractsTests(unittest.TestCase):
@@ -84,6 +85,23 @@ class PlatformContractsTests(unittest.TestCase):
         host = create_application_host(HostConfig(title="test"), WINDOWS_PROFILE)
         self.assertFalse(host.running)
         self.assertEqual(host.config.title, "test")
+
+    def test_unsupported_profile_is_rejected_without_adapter(self):
+        with self.assertRaisesRegex(RuntimeError, "not supported"):
+            create_application_host(profile=OTHER_PROFILE)
+
+    def test_registered_adapter_can_handle_unsupported_profile(self):
+        sentinel = object()
+        factory = lambda **kwargs: sentinel
+        register_application_host_adapter(OTHER_PROFILE, factory)
+        try:
+            self.assertIs(create_application_host(profile=OTHER_PROFILE), sentinel)
+        finally:
+            self.assertTrue(unregister_application_host_adapter(OTHER_PROFILE))
+
+    def test_supported_profile_cannot_be_overridden_by_custom_adapter(self):
+        with self.assertRaisesRegex(ValueError, "only be registered"):
+            register_application_host_adapter(WINDOWS_PROFILE, lambda **kwargs: None)
 
     def test_frame_diagnostics_are_opt_in(self):
         with tempfile.TemporaryDirectory() as directory:
