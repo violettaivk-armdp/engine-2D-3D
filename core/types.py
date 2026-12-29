@@ -33,5 +33,5 @@ class ReadOnlyMapping(Protocol[T]):
     def __len__(self) -> int: ...
 
 
-JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
+JsonValue = type(None) | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
 ConfigurationValues = Mapping[str, Any]
