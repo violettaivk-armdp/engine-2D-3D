@@ -1,0 +1,96 @@
+"""Contract tests for the engine-independent core package."""
+
+import unittest
+
+from core import (
+    Configuration, ConfigField, DependencyContainer, EntityId, Err, Event,
+    EventHub, EventQueue, FixedStepAccumulator, Lifecycle, LifecycleState,
+    MonotonicClock, Ok, Phase, Scheduler, TimeStep,
+)
+from core.errors import DependencyCycleError, MissingDependencyError
+
+
+class CoreContractsTests(unittest.TestCase):
+    def test_identifier_round_trip(self):
+        identifier = EntityId.new("entity")
+        self.assertEqual(str(EntityId.parse(str(identifier), "entity")), str(identifier))
+
+    def test_result_success_and_failure(self):
+        self.assertTrue(Ok(None).is_ok)
+        self.assertEqual(Ok(4).map(lambda value: value * 2).unwrap(), 8)
+        with self.assertRaises(ValueError):
+            Err(ValueError("invalid")).unwrap()
+
+    def test_configuration_validation_and_defaults(self):
+        config = Configuration(
+            {"width": 640},
+            {
+                "width": ConfigField(int, validator=lambda value: value > 0),
+                "fullscreen": ConfigField(bool, required=False, default=False),
+            },
+        )
+        config.validate()
+        self.assertFalse(config.get("fullscreen"))
+        self.assertEqual(config.require("width"), 640)
+
+    def test_fixed_step_accumulator(self):
+        accumulator = FixedStepAccumulator(0.1, max_steps=4)
+        self.assertEqual(accumulator.consume(0.25), 2)
+        self.assertAlmostEqual(accumulator.interpolation, 0.5)
+
+    def test_scheduler_phase_priority_and_cancellation(self):
+        scheduler = Scheduler()
+        calls = []
+        scheduler.schedule(lambda dt: calls.append("low"), priority=0)
+        handle = scheduler.schedule(lambda dt: calls.append("high"), priority=5)
+        scheduler.schedule(lambda dt: calls.append("other"), phase=Phase.RENDER)
+        handle.cancel()
+        scheduler.run(Phase.UPDATE, 1 / 60)
+        self.assertEqual(calls, ["low"])
+
+    def test_event_hub_snapshot_dispatch(self):
+        hub = EventHub()
+        received = []
+        subscription = hub.subscribe("ready", lambda event: received.append(event.payload))
+        self.assertEqual(hub.publish(Event("ready", 7)), 1)
+        subscription.cancel()
+        hub.publish("ready", 8)
+        self.assertEqual(received, [7])
+
+    def test_event_queue_fifo_and_drain_limit(self):
+        queue = EventQueue(3)
+        queue.put("a")
+        queue.put("b")
+        queue.put("c")
+        self.assertEqual(queue.drain(2), ["a", "b"])
+        self.assertEqual(queue.get(), "c")
+
+    def test_lifecycle_transitions(self):
+        lifecycle = Lifecycle()
+        lifecycle.initialize()
+        lifecycle.start()
+        lifecycle.stop()
+        lifecycle.dispose()
+        self.assertEqual(lifecycle.state, LifecycleState.DISPOSED)
+        lifecycle.dispose()
+
+    def test_dependency_container_lifetimes_and_cycles(self):
+        container = DependencyContainer()
+        container.register("singleton", object)
+        self.assertIs(container.resolve("singleton"), container.resolve("singleton"))
+        container.register("transient", object, lifetime="transient")
+        self.assertIsNot(container.resolve("transient"), container.resolve("transient"))
+        container.register("a", lambda: container.resolve("b"))
+        container.register("b", lambda: container.resolve("a"))
+        with self.assertRaises(DependencyCycleError):
+            container.resolve("a")
+        with self.assertRaises(MissingDependencyError):
+            container.resolve("missing")
+
+    def test_clock_and_timestep(self):
+        self.assertGreaterEqual(MonotonicClock().now(), 0)
+        self.assertTrue(TimeStep.fixed_step(1 / 60).fixed)
+
+
+if __name__ == "__main__":
+    unittest.main()
