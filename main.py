@@ -27,6 +27,8 @@ import pygame
 from core import EngineRuntime, Phase
 from core.platforms.host_api import HostConfig
 from core.platforms.pygame_host import PygameApplicationHost
+from core.platforms.frame_diagnostics import FrameDiagnostics
+from core.systems.scene import Scene, SceneFactory, SceneManager
 from resources.core import AssetId, AssetResolver, ResourceDefinition, ResourceManager
 from render.resources import GpuResource
 from render.core.trueviolet_core import CORE_GLSL
@@ -809,7 +811,6 @@ def main():
             'uScene': 0, 'uSnes': 1.0 if SNES_GRADE else 0.0,
             'uGrade': 1, 'uUseGrade': 0.0,
         }
-        scene = 0
         use_grade = SNES_GRADE
         tube = get_resource('crt')
         use_crt = True
@@ -820,7 +821,13 @@ def main():
         paused = False
         running = True
 
-        runtime = EngineRuntime()
+        scene_factory = SceneFactory()
+        scene_factory.register("landscape", lambda payload: Scene(0, name="landscape"))
+        scene_factory.register("planet", lambda payload: Scene(1, name="planet"))
+        scene_manager = SceneManager(scene_factory)
+        scene_manager.set_initial(Scene(0, name="landscape"))
+        diagnostics = FrameDiagnostics(host.profile, api)
+        runtime = EngineRuntime(scene_manager=scene_manager, diagnostics=diagnostics)
         runtime.initialize()
         runtime.start()
         last_time = runtime.clock.now()
@@ -843,8 +850,9 @@ def main():
             elapsed = 0.0
 
         def toggle_scene(_event):
-            nonlocal scene
-            scene = 1 - scene
+            active = scene_manager.active_scene
+            target = "planet" if active is not None and active.world == 0 else "landscape"
+            scene_manager.request_transition(target)
 
         def toggle_grade(_event):
             nonlocal use_grade
@@ -932,6 +940,7 @@ def main():
             target.bind()
             api['clear_color'](0.025, 0.035, 0.055, 1.0)
             api['clear'](GL_COLOR_BUFFER_BIT)
+            scene = scene_manager.active_scene.world
             draw_scene(api, quad, scene, programs, scene_uniforms, background, elapsed)
 
             if use_crt:
