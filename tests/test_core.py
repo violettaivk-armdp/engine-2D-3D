@@ -520,6 +520,125 @@ class CoreContractsTests(unittest.TestCase):
         container.close()
         self.assertEqual(calls, ["owner", "leaf", "owner", "leaf"])
 
+    def test_dependency_container_dynamic_singleton_dependency_is_recorded_once(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        dependency = Service("dependency")
+        container.register_instance("dependency", dependency, owned=True)
+        owner = Service("owner")
+
+        def create_owner():
+            container.resolve("dependency")
+            return owner
+
+        container.register("owner", create_owner)
+        self.assertIs(container.resolve("owner"), owner)
+        self.assertIs(container.resolve("owner"), owner)
+        self.assertEqual(container._dependencies[id(owner)], {id(dependency)})
+        container.close()
+        self.assertEqual(calls, ["owner", "dependency"])
+
+    def test_dependency_container_declared_and_dynamic_edges_are_independent_on_replace(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        declared = Service("declared")
+        dynamic = Service("dynamic")
+        owner = Service("owner")
+        container.register_instance("declared", declared, owned=True)
+        container.register_instance("dynamic", dynamic, owned=True)
+
+        def create_owner():
+            container.resolve("dynamic")
+            return owner
+
+        container.register("owner", create_owner, dependencies=("declared",))
+        container.resolve("owner")
+        self.assertEqual(
+            container._declared_dependencies[id(owner)], {id(declared)}
+        )
+        self.assertEqual(
+            container._runtime_dependencies[id(owner)], {id(dynamic)}
+        )
+
+        container.register("owner", lambda: Service("replacement"), replace=True)
+        self.assertNotIn(id(owner), container._owned)
+        container.close()
+        self.assertCountEqual(calls, ["owner", "declared", "dynamic", "replacement"])
+
+    def test_dependency_container_provider_exception_keeps_resolved_dependencies_owned(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        container.register(
+            "transient", lambda: Service("transient"), lifetime="transient"
+        )
+
+        def failing_provider():
+            container.resolve("transient")
+            raise RuntimeError("provider failed")
+
+        container.register("owner", failing_provider)
+        with self.assertRaisesRegex(RuntimeError, "provider failed"):
+            container.resolve("owner")
+        container.close()
+        self.assertEqual(calls, ["transient"])
+
+    def test_dependency_container_declared_transient_chain_survives_nested_resolution(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        container.register("leaf", lambda: Service("leaf"))
+        container.register(
+            "middle", lambda: Service("middle"), lifetime="transient",
+            dependencies=("leaf",),
+        )
+        container.register(
+            "root", lambda: Service("root"), dependencies=("middle",)
+        )
+        root = container.resolve("root")
+        middle_id = next(
+            instance_id for instance_id, instance in container._owned.items()
+            if instance.label == "middle"
+        )
+        leaf_id = next(
+            instance_id for instance_id, instance in container._owned.items()
+            if instance.label == "leaf"
+        )
+        self.assertEqual(container._dependencies[id(root)], {middle_id})
+        self.assertEqual(container._dependencies[middle_id], {leaf_id})
+        container.close()
+        self.assertEqual(calls, ["root", "middle", "leaf"])
+
     def test_clock_and_timestep(self):
         self.assertGreaterEqual(MonotonicClock().now(), 0)
         self.assertTrue(TimeStep.fixed_step(1 / 60).fixed)
