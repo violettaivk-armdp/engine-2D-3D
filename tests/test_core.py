@@ -688,6 +688,36 @@ class CoreContractsTests(unittest.TestCase):
         self.assertEqual(calls.count("shared"), 1)
         self.assertEqual(calls.count("replacement"), 1)
 
+    def test_dependency_container_replace_rejects_live_declared_and_dynamic_dependencies(self):
+        class Service:
+            def dispose(self):
+                pass
+
+        for dynamic in (False, True):
+            with self.subTest(dynamic=dynamic):
+                container = DependencyContainer()
+                original = Service()
+                replacement = Service()
+                container.register_instance("dependency", original, owned=True)
+
+                def create_owner():
+                    if dynamic:
+                        container.resolve("dependency")
+                    return Service()
+
+                container.register(
+                    "owner", create_owner,
+                    dependencies=() if dynamic else ("dependency",),
+                )
+                container.resolve("owner")
+
+                with self.assertRaisesRegex(RuntimeError, "dependents are still alive"):
+                    container.register_instance(
+                        "dependency", replacement, replace=True, owned=True
+                    )
+                self.assertIs(container.resolve("dependency"), original)
+                container.close()
+
     def test_dependency_container_provider_exception_keeps_resolved_dependencies_owned(self):
         calls = []
 
