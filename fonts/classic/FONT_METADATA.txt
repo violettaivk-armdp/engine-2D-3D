@@ -1,0 +1,33 @@
+ClassicRetroMono.ttf — font metadata
+
+Internal font family: Pokemon Classic
+Subfamily: Regular
+Full name: Pokemon Classic Regular
+PostScript name: Pokemon-Classic
+Version: 1.0
+Font revision/source identifier: FontStruct Pokemon Classic
+Designer / metadata author: TheLouster115
+Copyright: Copyright TheLouster115 2016
+
+Designer description embedded in the font:
+“Font used in the first and second generation Pokemon games, Credits to
+Sarial84 on DeviantART for the Cyrillic alphabet and others for the Greek alphabet.”
+
+Source URL:
+http://fontstruct.com/fontstructions/show/1351066/pokemon-classic
+
+License:
+Creative Commons Attribution-ShareAlike 3.0 (CC BY-SA 3.0)
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Important distinction:
+Despite the uploaded filename ClassicRetroMono.ttf, the font's own metadata
+identifies it as Pokemon Classic. Its embedded description associates it with
+the first and second generation Pokemon games (Game Boy / Game Boy Color era),
+not specifically with GBA. It is nevertheless suitable as a retro handheld
+bitmap-style specimen.
+
+Project integration:
+The font file is included as a standalone asset. The landscape demo image
+contains a pixel-crisp specimen plaque rendered with this font. The original
+runtime Python and shader logic is unchanged.

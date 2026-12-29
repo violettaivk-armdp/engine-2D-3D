@@ -1,45 +1,745 @@
-#!/usr/bin/env python3
-#Pydroid run pygame
-"""Единственная точка входа Fuse: двойной клик, Pydroid 3 или командная строка."""
-# Метка выше нужна Pydroid: без неё (или прямого import pygame) он запустит консольный режим
-import importlib.util
-import os
+# -*- coding: utf-8 -*-
+"""TrueViolet Core + Bayer 4x4 | Pixel-perfect mobile fullscreen.
+
+Честный 1:1 texel↔pixel, 100% площади экрана.
+Android / Pydroid 3, Pygame + OpenGL ES 3.0.
+Зависимость: pygame==2.6.1. PyOpenGL не используется.
+Ядро находится в render/core/trueviolet_core.py.
+
+Управление:
+  ESC / Back  — выход
+  SPACE       — пауза
+  R           — сброс анимации
+  TAB / тап   — переключить сцену
+  C           — цветокор вкл/выкл (сравнение)
+  тап сверху  — то же для телефона (верхние 15% экрана)
+  V / тап снизу — кинескоп (CRT) вкл/выкл
+
+Пост-пасс: универсальный цветокор -> Bayer 4x4 -> RGB555 -> кривая SNES.
+
+Структура ресурсов: render/core/trueviolet_core.py, scenes/scene_landscape.py, color_grade.py, crt.py и resources/background/1000550891.png
+"""
+
+import ctypes
+import ctypes.util
 import sys
-import traceback
+import pygame
+from pygame.locals import (
+    DOUBLEBUF, OPENGL, FULLSCREEN, QUIT, KEYDOWN, VIDEORESIZE,
+    K_ESCAPE, K_SPACE, K_r, K_TAB, K_c, K_v, MOUSEBUTTONDOWN
+)
+from render.core.trueviolet_core import CORE_GLSL
+from scenes import scene_landscape
+import color_grade
+import crt
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+# --- Параметры пост-процесса (не размеры экрана) ---
+BAYER_SIZE = 4
+SNES_GRADE = True          # цветокор SNES: RGB555 + гамма-кривая
+COLOR_LEVELS = 32 if SNES_GRADE else 6    # 32 уровня = 5 бит на канал
+PIXEL_SIZE = 4.0          # 1.0 = честный pixel-perfect
+
+# GLES constants
+GL_FALSE = 0
+GL_FLOAT = 0x1406
+GL_TRIANGLE_STRIP = 0x0005
+GL_ARRAY_BUFFER = 0x8892
+GL_STATIC_DRAW = 0x88E4
+GL_TEXTURE_2D = 0x0DE1
+GL_TEXTURE0 = 0x84C0
+GL_TEXTURE1 = 0x84C1
+GL_RGB = 0x1907
+GL_RGB8 = 0x8051
+GL_UNSIGNED_BYTE = 0x1401
+GL_TEXTURE_MIN_FILTER = 0x2801
+GL_TEXTURE_MAG_FILTER = 0x2800
+GL_TEXTURE_WRAP_S = 0x2802
+GL_TEXTURE_WRAP_T = 0x2803
+GL_NEAREST = 0x2600
+GL_LINEAR = 0x2601
+GL_CLAMP_TO_EDGE = 0x812F
+GL_FRAMEBUFFER = 0x8D40
+GL_COLOR_ATTACHMENT0 = 0x8CE0
+GL_COLOR = 0x1800  # for glInvalidateFramebuffer
+GL_FRAMEBUFFER_COMPLETE = 0x8CD5
+GL_COLOR_BUFFER_BIT = 0x00004000
+GL_DEPTH_TEST = 0x0B71
+GL_VERTEX_SHADER = 0x8B31
+GL_FRAGMENT_SHADER = 0x8B30
+GL_COMPILE_STATUS = 0x8B81
+GL_LINK_STATUS = 0x8B82
+GL_INFO_LOG_LENGTH = 0x8B84
+GL_VERSION = 0x1F02
+GL_RENDERER = 0x1F01
+GL_VENDOR = 0x1F00
+GL_UNPACK_ALIGNMENT = 0x0CF5
 
 
-def fail(message):
-    print(message, file=sys.stderr)
+def load_gles():
+    names = (
+        "libGLESv3.so", "libGLESv2.so",
+        ctypes.util.find_library("GLESv3"),
+        ctypes.util.find_library("GLESv2"),
+    )
+    errors = []
+    for name in names:
+        if not name:
+            continue
+        try:
+            return ctypes.CDLL(name)
+        except OSError as exc:
+            errors.append(f"{name}: {exc}")
+    raise RuntimeError("Не найдена библиотека OpenGL ES:\n" + "\n".join(errors))
+
+
+def init_gles():
+    lib = load_gles()
+    u, i, f, sz, ptr, cp = (ctypes.c_uint, ctypes.c_int, ctypes.c_float,
+                            ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_char_p)
+
+    def bind(name, restype, args):
+        fn = getattr(lib, name)
+        fn.restype, fn.argtypes = restype, args
+        return fn
+
+    api = {}
+    api['get_string'] = bind('glGetString', cp, [u])
+    api['viewport'] = bind('glViewport', None, [i, i, i, i])
+    api['clear_color'] = bind('glClearColor', None, [f, f, f, f])
+    api['clear'] = bind('glClear', None, [u])
+    api['disable'] = bind('glDisable', None, [u])
+    api['pixel_store'] = bind('glPixelStorei', None, [u, i])
+    api['create_shader'] = bind('glCreateShader', u, [u])
+    api['shader_source'] = bind('glShaderSource', None, [u, i, ctypes.POINTER(cp), ctypes.POINTER(i)])
+    api['compile_shader'] = bind('glCompileShader', None, [u])
+    api['get_shader_iv'] = bind('glGetShaderiv', None, [u, u, ctypes.POINTER(i)])
+    api['get_shader_log'] = bind('glGetShaderInfoLog', None, [u, i, ctypes.POINTER(i), ptr])
+    api['delete_shader'] = bind('glDeleteShader', None, [u])
+    api['create_program'] = bind('glCreateProgram', u, [])
+    api['attach_shader'] = bind('glAttachShader', None, [u, u])
+    api['bind_attrib'] = bind('glBindAttribLocation', None, [u, u, cp])
+    api['link_program'] = bind('glLinkProgram', None, [u])
+    api['get_program_iv'] = bind('glGetProgramiv', None, [u, u, ctypes.POINTER(i)])
+    api['get_program_log'] = bind('glGetProgramInfoLog', None, [u, i, ctypes.POINTER(i), ptr])
+    api['delete_program'] = bind('glDeleteProgram', None, [u])
+    api['use_program'] = bind('glUseProgram', None, [u])
+    api['attrib_location'] = bind('glGetAttribLocation', i, [u, cp])
+    api['uniform_location'] = bind('glGetUniformLocation', i, [u, cp])
+    api['uniform_1i'] = bind('glUniform1i', None, [i, i])
+    api['uniform_1f'] = bind('glUniform1f', None, [i, f])
+    api['uniform_2f'] = bind('glUniform2f', None, [i, f, f])
+    api['gen_buffers'] = bind('glGenBuffers', None, [i, ctypes.POINTER(u)])
+    api['bind_buffer'] = bind('glBindBuffer', None, [u, u])
+    api['buffer_data'] = bind('glBufferData', None, [u, sz, ptr, u])
+    api['enable_attrib'] = bind('glEnableVertexAttribArray', None, [u])
+    api['disable_attrib'] = bind('glDisableVertexAttribArray', None, [u])
+    api['attrib_pointer'] = bind('glVertexAttribPointer', None, [u, i, u, u, i, ptr])
+    api['draw_arrays'] = bind('glDrawArrays', None, [u, i, i])
+    api['gen_textures'] = bind('glGenTextures', None, [i, ctypes.POINTER(u)])
+    api['bind_texture'] = bind('glBindTexture', None, [u, u])
+    api['tex_parameter'] = bind('glTexParameteri', None, [u, u, i])
+    api['tex_image'] = bind('glTexImage2D', None, [u, i, i, i, i, i, u, u, ptr])
+    api['active_texture'] = bind('glActiveTexture', None, [u])
+    api['delete_textures'] = bind('glDeleteTextures', None, [i, ctypes.POINTER(u)])
+    api['gen_fbos'] = bind('glGenFramebuffers', None, [i, ctypes.POINTER(u)])
+    api['bind_fbo'] = bind('glBindFramebuffer', None, [u, u])
+    api['attach_texture'] = bind('glFramebufferTexture2D', None, [u, u, u, u, i])
+    api['check_fbo'] = bind('glCheckFramebufferStatus', u, [u])
+    api['delete_fbos'] = bind('glDeleteFramebuffers', None, [i, ctypes.POINTER(u)])
+    # GLES 3.0 invalidate (optional, graceful if missing)
     try:
-        # При запуске двойным кликом консоль закрывается сразу — текст остаётся в файле
-        with open(os.path.join(ROOT, "fuse_error.log"), "w", encoding="utf-8") as log:
-            log.write(message + "\n")
-    except OSError:
-        pass
-    if sys.platform == "win32" and sys.stdin and sys.stdin.isatty():
-        input("Нажмите Enter, чтобы закрыть...")
-    return 1
+        api['invalidate_framebuffer'] = bind('glInvalidateFramebuffer', None, [u, i, ctypes.POINTER(u)])
+    except AttributeError:
+        api['invalidate_framebuffer'] = None
+    return api
+
+
+def gl_text(api, key):
+    value = api['get_string'](key)
+    return value.decode('utf-8', 'replace') if value else 'unknown'
+
+
+def get_log(api, obj, is_program=False):
+    length = ctypes.c_int()
+    getter = api['get_program_iv'] if is_program else api['get_shader_iv']
+    getter(obj, GL_INFO_LOG_LENGTH, ctypes.byref(length))
+    if length.value <= 1:
+        return 'No shader/program log.'
+    buffer = ctypes.create_string_buffer(length.value)
+    written = ctypes.c_int()
+    logger = api['get_program_log'] if is_program else api['get_shader_log']
+    logger(obj, length.value, ctypes.byref(written), buffer)
+    return buffer.value.decode('utf-8', 'replace')
+
+
+def compile_shader(api, source, kind):
+    shader = api['create_shader'](kind)
+    encoded = source.encode('utf-8')
+    source_ptr = ctypes.c_char_p(encoded)
+    api['shader_source'](shader, 1, ctypes.byref(source_ptr), None)
+    api['compile_shader'](shader)
+    status = ctypes.c_int()
+    api['get_shader_iv'](shader, GL_COMPILE_STATUS, ctypes.byref(status))
+    if not status.value:
+        log = get_log(api, shader)
+        api['delete_shader'](shader)
+        raise RuntimeError('GLSL compile error:\n' + log)
+    return shader
+
+
+def compile_program(api, vertex_source, fragment_source):
+    vs = compile_shader(api, vertex_source, GL_VERTEX_SHADER)
+    fs = compile_shader(api, fragment_source, GL_FRAGMENT_SHADER)
+    program = api['create_program']()
+    api['attach_shader'](program, vs)
+    api['attach_shader'](program, fs)
+    api['bind_attrib'](program, 0, b'aPos')
+    api['link_program'](program)
+    status = ctypes.c_int()
+    api['get_program_iv'](program, GL_LINK_STATUS, ctypes.byref(status))
+    api['delete_shader'](vs)
+    api['delete_shader'](fs)
+    if not status.value:
+        log = get_log(api, program, True)
+        api['delete_program'](program)
+        raise RuntimeError('GLSL link error:\n' + log)
+    return program
+
+
+VERTEX_SHADER_300 = '''#version 300 es
+precision highp float;
+in vec2 aPos;
+uniform vec2 uResolution;
+out vec2 vUV;
+void main() {
+    vUV.x = (aPos.x * 0.5 + 0.5) * uResolution.x;
+    vUV.y = (1.0 - (aPos.y * 0.5 + 0.5)) * uResolution.y;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+}
+'''
+
+CORE_GLSL_300 = CORE_GLSL.replace('#extension GL_OES_standard_derivatives : enable\n', '')
+
+SCENE_FRAGMENT = '''#version 300 es
+precision highp float;
+''' + CORE_GLSL_300 + r'''
+in vec2 vUV;
+out vec4 fragColor;
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uPixelSize;
+
+vec3 palette(float t) {
+    return grad4(t, vec3(0.08,0.12,0.20), vec3(0.12,0.72,0.68),
+                    vec3(0.95,0.48,0.22), vec3(0.95,0.88,0.68));
+}
+
+void main() {
+    vec2 p = vUV;
+    vec2 center = uResolution * 0.5;
+
+    // Масштаб сцены относительно меньшей стороны (чтобы на любом aspect выглядело одинаково)
+    float minSide = min(uResolution.x, uResolution.y);
+    float s = minSide / 600.0;   // 600 — эталон оригинальной высоты
+
+    float bgT = radialEllipseT(p, center, uResolution * vec2(0.78,0.92));
+    vec3 color = palette(bgT * 0.82);
+    color *= 0.58 + 0.42 * aaa(length((p-center)/(uResolution*0.72))-0.95, fwidth(bgT));
+
+    float angle = uTime * 0.55;
+    vec2 planet = center + vec2(cos(angle)*175.0*s, sin(angle*0.8)*42.0*s);
+    planet = floor(planet / uPixelSize) * uPixelSize;
+    float d = sdCircle(p, planet, 76.0*s);
+    float mask = aaa(d, fwidth(d));
+    vec3 planetColor = grad3(radialGradT(p,planet,76.0*s),
+        vec3(1.0,0.86,0.55), vec3(0.96,0.39,0.22), vec3(0.35,0.10,0.22));
+    color = mix(color, planetColor, mask);
+
+    vec2 a = planet + rot(vec2(-105.0*s,0.0), -0.32);
+    vec2 b = planet + rot(vec2(105.0*s,0.0), -0.32);
+    float ring = sdCapsule(p,a,b,5.0*s);
+    color = mix(color, vec3(0.30,0.92,0.83), aaaThin(ring,5.0*s,fwidth(ring),uPixelSize)*(1.0-mask*0.72));
+
+    vec2 moon = center + vec2(-285.0*s,105.0*s) +
+                vec2(cos(uTime*1.1),sin(uTime*1.1))*18.0*s;
+    moon = floor(moon / uPixelSize) * uPixelSize;
+    float md = sdCircle(p,moon,27.0*s);
+    vec3 mc = mix(vec3(0.32,0.72,0.95),vec3(0.78,0.92,1.0),radialGradT(p,moon,27.0*s));
+    color = mix(color,mc,aaa(md,fwidth(md)));
+
+    vec2 stars = opRepeat(p-vec2(50.0*s,45.0*s),vec2(118.0*s,104.0*s));
+    float sd = sdCircle(stars,vec2(0.0),1.6*s);
+    float twinkle = 0.55+0.45*sin(uTime*2.4+p.x*0.025+p.y*0.018);
+    color = mix(color,vec3(0.92,0.97,1.0),aaaThin(sd,1.6*s,fwidth(sd),uPixelSize*1.4143)*twinkle);
+
+    float line = sdSegment(p,vec2(90.0*s,uResolution.y-72.0*s),
+        vec2(uResolution.x-90.0*s,uResolution.y-72.0*s),1.2*s);
+    color = mix(color,vec3(0.25,0.78,0.73),aaaThin(line,1.2*s,fwidth(line),uPixelSize)*0.8);
+
+    fragColor = vec4(clamp(color,0.0,1.0),1.0);
+}
+'''
+
+LANDSCAPE_FRAGMENT = '''#version 300 es
+precision highp float;
+''' + CORE_GLSL_300 + scene_landscape.FRAGMENT_BODY
+
+LUT_FRAGMENT = '''#version 300 es
+precision highp float;
+precision highp int;
+''' + color_grade.LUT_BODY
+
+DOWNSCALE_FRAGMENT = '''#version 300 es
+precision highp float;
+precision highp sampler2D;
+''' + scene_landscape.DOWNSCALE_BODY
+
+POST_FRAGMENT = r'''#version 300 es
+precision highp float;
+in vec2 vUV;
+out vec4 fragColor;
+uniform sampler2D uScene;
+uniform vec2 uResolution;
+uniform float uMatrixSize;
+uniform float uLevels;
+uniform float uPixelSize;
+uniform float uSnes;
+uniform sampler2D uGrade;        // универсальный цветокор, LUT 1024x32
+uniform float uUseGrade;
+
+// LUT: 32 плитки 32x32; R и G интерполирует фильтр, B — вручную
+vec3 applyGrade(vec3 c) {
+    vec3 v = clamp(c, 0.0, 1.0) * 31.0;
+    float b0 = floor(v.b);
+    float b1 = min(b0 + 1.0, 31.0);
+    vec2 uv = vec2((v.r + 0.5) / 1024.0, (v.g + 0.5) / 32.0);
+    vec3 lo = texture(uGrade, uv + vec2(b0 / 32.0, 0.0)).rgb;
+    vec3 hi = texture(uGrade, uv + vec2(b1 / 32.0, 0.0)).rgb;
+    return mix(lo, hi, v.b - b0);
+}
+
+// 5-битный канал -> яркость: гамма-кривая SNES из bsnes/higan
+// (таблица Overload) в виде формулы, без LUT и лишних выборок
+vec3 snesRamp(vec3 c) {
+    vec3 i = floor(clamp(c, 0.0, 1.0) * 31.0 + 0.5);
+    vec3 low = i * (i + 1.0) * 0.5;      // 0..15: тени темнее и сочнее
+    vec3 high = i * 8.0 + 8.0;           // 16..31: линейно
+    return min(mix(low, high, step(16.0, i)), 255.0) / 255.0;
+}
+
+// Ранг Bayer 4x4
+float bayerRank(vec2 pixel) {
+    float rank = 0.0;
+    for (int i=0; i<=1; ++i) {
+        float scale = exp2(float(i));
+        float bx = mod(floor(pixel.x/scale),2.0);
+        float by = mod(floor(pixel.y/scale),2.0);
+        float q = (bx<0.5) ? ((by<0.5)?0.0:3.0) : ((by<0.5)?2.0:1.0);
+        rank = rank*4.0+q;
+    }
+    return rank;
+}
+
+void main() {
+    // Честный pixel-perfect sampling: один texel → один пиксель экрана
+    vec2 pixel = floor(gl_FragCoord.xy / uPixelSize);
+    // всегда центр texel'а: на границе NEAREST может дать неровный шаг сетки
+    vec2 samplePixel = floor(pixel * uPixelSize + vec2(uPixelSize * 0.5)) + 0.5;
+    vec2 uv = samplePixel / uResolution;
+
+    vec3 sourceColor = texture(uScene, uv).rgb;
+    if (uUseGrade > 0.5) sourceColor = applyGrade(sourceColor);
+
+    float rank = bayerRank(mod(pixel, vec2(uMatrixSize)));
+    float threshold = (rank + 0.5) / (uMatrixSize * uMatrixSize) - 0.5;
+    vec3 scaled = sourceColor * (uLevels - 1.0) + threshold;
+    vec3 result = floor(scaled + 0.5) / (uLevels - 1.0);
+
+    if (uSnes > 0.5) result = snesRamp(result);
+
+    fragColor = vec4(clamp(result, 0.0, 1.0), 1.0);
+}
+'''
+
+
+class RenderTarget:
+    def __init__(self, api, width, height):
+        self.api, self.width, self.height = api, width, height
+        tex, fbo = ctypes.c_uint(), ctypes.c_uint()
+        api['gen_textures'](1, ctypes.byref(tex))
+        api['gen_fbos'](1, ctypes.byref(fbo))
+        self.texture, self.framebuffer = tex.value, fbo.value
+        api['bind_texture'](GL_TEXTURE_2D, self.texture)
+        for pname, value in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST),
+                             (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
+                             (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
+                             (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
+            api['tex_parameter'](GL_TEXTURE_2D, pname, value)
+        api['tex_image'](GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, None)
+        api['bind_fbo'](GL_FRAMEBUFFER, self.framebuffer)
+        api['attach_texture'](GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, self.texture, 0)
+        status = api['check_fbo'](GL_FRAMEBUFFER)
+        if status != GL_FRAMEBUFFER_COMPLETE:
+            raise RuntimeError(f'Framebuffer incomplete: 0x{status:04X}')
+        api['bind_fbo'](GL_FRAMEBUFFER, 0)
+        api['bind_texture'](GL_TEXTURE_2D, 0)
+
+    def bind(self):
+        self.api['bind_fbo'](GL_FRAMEBUFFER, self.framebuffer)
+        self.api['viewport'](0, 0, self.width, self.height)
+
+    def release(self):
+        fbo, tex = ctypes.c_uint(self.framebuffer), ctypes.c_uint(self.texture)
+        self.api['delete_fbos'](1, ctypes.byref(fbo))
+        self.api['delete_textures'](1, ctypes.byref(tex))
+
+
+class FullscreenQuad:
+    def __init__(self, api):
+        self.api = api
+        buffer = ctypes.c_uint()
+        api['gen_buffers'](1, ctypes.byref(buffer))
+        self.buffer = buffer.value
+        vertices = (ctypes.c_float * 8)(-1, -1, 1, -1, -1, 1, 1, 1)
+        api['bind_buffer'](GL_ARRAY_BUFFER, self.buffer)
+        api['buffer_data'](GL_ARRAY_BUFFER, ctypes.sizeof(vertices),
+                           ctypes.cast(vertices, ctypes.c_void_p), GL_STATIC_DRAW)
+
+    def draw(self, program):
+        api = self.api
+        loc = api['attrib_location'](program, b'aPos')
+        if loc < 0:
+            raise RuntimeError('Shader attribute aPos not found')
+        api['bind_buffer'](GL_ARRAY_BUFFER, self.buffer)
+        api['enable_attrib'](loc)
+        api['attrib_pointer'](loc, 2, GL_FLOAT, GL_FALSE, 0, ctypes.c_void_p(0))
+        api['draw_arrays'](GL_TRIANGLE_STRIP, 0, 4)
+        api['disable_attrib'](loc)
+
+
+def set_uniforms(api, program, values):
+    api['use_program'](program)
+    for name, value in values.items():
+        loc = api['uniform_location'](program, name.encode('ascii'))
+        if loc < 0:
+            continue
+        if isinstance(value, tuple):
+            api['uniform_2f'](loc, float(value[0]), float(value[1]))
+        elif isinstance(value, int):
+            api['uniform_1i'](loc, value)
+        else:
+            api['uniform_1f'](loc, float(value))
+
+
+def create_resources(api, w, h):
+    """Создаёт / пересоздаёт FBO и uniforms под текущий размер экрана."""
+    target = RenderTarget(api, w, h)
+    scene_uniforms = {
+        'uResolution': (float(w), float(h)),
+        'uTime': 0.0,
+        'uPixelSize': PIXEL_SIZE
+    }
+    post_uniforms = {
+        'uResolution': (float(w), float(h)),
+        'uMatrixSize': float(BAYER_SIZE),
+        'uLevels': float(COLOR_LEVELS),
+        'uPixelSize': PIXEL_SIZE,
+        'uScene': 0,
+        'uSnes': 1.0 if SNES_GRADE else 0.0,
+        'uGrade': 1,
+        'uUseGrade': 0.0
+    }
+    return target, scene_uniforms, post_uniforms
+
+
+def bake_grade_lut(api, quad):
+    """Один раз при запуске: запекает цветокор в текстуру 1024x32."""
+    lut = RenderTarget(api, 1024, 32)
+    program = compile_program(api, VERTEX_SHADER_300, LUT_FRAGMENT)
+    lut.bind()
+    set_uniforms(api, program, {'uStrength': float(color_grade.STRENGTH)})
+    quad.draw(program)
+    api['delete_program'](program)
+    api['bind_texture'](GL_TEXTURE_2D, lut.texture)
+    for pname in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
+        api['tex_parameter'](GL_TEXTURE_2D, pname, GL_LINEAR)
+    api['bind_texture'](GL_TEXTURE_2D, 0)
+    api['bind_fbo'](GL_FRAMEBUFFER, 0)
+    return lut
+
+
+class CrtPass:
+    """Пост-кадр -> FBO -> ореол (1/16, кэш) -> экран с эффектами кинескопа.
+    Glow генерируется при use_crt каждый кадр (anti-shimmer); GLOW_EVERY оставлен для тюнинга.
+    """
+    GLOW_EVERY = 1  # каждый кадр — anti-shimmer (glow 1/16, дёшево)
+
+    def __init__(self, api, w, h, glow_program=None, screen_program=None):
+        self.api, self.size = api, (w, h)
+        cell = PIXEL_SIZE * 4
+        gw, gh = -int(-w // cell), -int(-h // cell)
+        self.span = (gw * cell, gh * cell)
+        self.frame = RenderTarget(api, w, h)
+        self.halo = RenderTarget(api, gw, gh)
+        api['bind_texture'](GL_TEXTURE_2D, self.halo.texture)
+        for pname in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
+            api['tex_parameter'](GL_TEXTURE_2D, pname, GL_LINEAR)
+        api['bind_texture'](GL_TEXTURE_2D, 0)
+        # Переиспользуем программы при resize, если переданы
+        self.glow_program = glow_program or compile_program(api, VERTEX_SHADER_300, crt.GLOW)
+        self.screen_program = screen_program or compile_program(api, VERTEX_SHADER_300, crt.SCREEN)
+        self._own_programs = glow_program is None
+        self._glow_age = 999  # форсировать первый проход
+        self._frame_counter = 0
+
+    def _invalidate(self, fbo):
+        inv = self.api.get('invalidate_framebuffer')
+        if inv is not None:
+            att = (ctypes.c_uint * 1)(GL_COLOR)
+            inv(GL_FRAMEBUFFER, 1, att)
+
+    def present(self, quad, framebuffer=0, force_glow=False):
+        api, (w, h) = self.api, self.size
+        common = {'uFrame': 0, 'uResolution': (float(w), float(h)),
+                  'uPixelSize': PIXEL_SIZE}
+        self._frame_counter += 1
+        need_glow = force_glow or (self._glow_age >= self.GLOW_EVERY)
+        if need_glow:
+            self.halo.bind()
+            api['active_texture'](GL_TEXTURE0)
+            api['bind_texture'](GL_TEXTURE_2D, self.frame.texture)
+            set_uniforms(api, self.glow_program, common)
+            quad.draw(self.glow_program)
+            self._invalidate(self.halo.framebuffer)
+            self._glow_age = 0
+        else:
+            self._glow_age += 1
+
+        api['bind_fbo'](GL_FRAMEBUFFER, framebuffer)
+        api['viewport'](0, 0, w, h)
+        api['active_texture'](GL_TEXTURE1)
+        api['bind_texture'](GL_TEXTURE_2D, self.halo.texture)
+        api['active_texture'](GL_TEXTURE0)
+        api['bind_texture'](GL_TEXTURE_2D, self.frame.texture)
+        set_uniforms(api, self.screen_program,
+                     dict(common, uGlow=1, uGlowSpan=(float(self.span[0]), float(self.span[1]))))
+        quad.draw(self.screen_program)
+        # после чтения frame можно инвалидировать (нужно перебиндить)
+        api['bind_fbo'](GL_FRAMEBUFFER, self.frame.framebuffer)
+        self._invalidate(self.frame.framebuffer)
+        api['bind_fbo'](GL_FRAMEBUFFER, framebuffer)
+
+    def release(self, delete_programs=True):
+        self.frame.release()
+        self.halo.release()
+        if delete_programs and self._own_programs:
+            self.api['delete_program'](self.glow_program)
+            self.api['delete_program'](self.screen_program)
+
+
+class Background:
+    """Фон в логическом разрешении; тонкие линии сохраняются."""
+    def __init__(self, api, quad, w, h):
+        self.api = api
+        (sw, sh, data, tw, th, step, origin_y,
+         self.slack) = scene_landscape.load_source(w, h, PIXEL_SIZE)
+
+        source = ctypes.c_uint()
+        api['gen_textures'](1, ctypes.byref(source))
+        api['active_texture'](GL_TEXTURE0)
+        api['bind_texture'](GL_TEXTURE_2D, source.value)
+        for pname in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
+            api['tex_parameter'](GL_TEXTURE_2D, pname, GL_NEAREST)
+        api['tex_image'](GL_TEXTURE_2D, 0, GL_RGB8, sw, sh, 0,
+                         GL_RGB, GL_UNSIGNED_BYTE, data)
+
+        self.target = RenderTarget(api, tw, th)
+        self.texture = self.target.texture
+        program = compile_program(api, VERTEX_SHADER_300, DOWNSCALE_FRAGMENT)
+        self.target.bind()
+        api['bind_texture'](GL_TEXTURE_2D, source.value)
+        set_uniforms(api, program, {
+            'uSource': 0, 'uStep': step, 'uOriginY': origin_y,
+            'uThreshold': scene_landscape.THIN_CONTRAST})
+        quad.draw(program)
+        api['delete_program'](program)
+        api['delete_textures'](1, ctypes.byref(source))
+        api['bind_fbo'](GL_FRAMEBUFFER, 0)
+        api['bind_texture'](GL_TEXTURE_2D, 0)
+
+    def release(self):
+        self.target.release()
+
+
+def draw_scene(api, quad, scene, programs, uniforms, background, t):
+    """Рисует выбранную сцену (0 — фото-фон, 1 — планета) в текущий FBO."""
+    uniforms['uTime'] = t
+    if scene == 0:
+        api['active_texture'](GL_TEXTURE0)
+        api['bind_texture'](GL_TEXTURE_2D, background.texture)
+        uniforms['uBackground'] = 0
+        uniforms['uPan'] = scene_landscape.pan_offset(t, background.slack)
+    set_uniforms(api, programs[scene], uniforms)
+    quad.draw(programs[scene])
 
 
 def main():
-    if sys.version_info < (3, 9):
-        return fail("Нужен Python 3.9 или новее")
-    # Проверка до импорта движка: вместо трассировки пользователь получает команду установки
-    missing = [package for module, package in (("pygame", "pygame"), ("OpenGL", "PyOpenGL"))
-               if importlib.util.find_spec(module) is None]
-    if missing:
-        requirements = os.path.join(ROOT, "requirements.txt")
-        return fail(f"Не установлено: {', '.join(missing)}\n"
-                    f'Установите: "{sys.executable}" -m pip install -r "{requirements}"')
-    sys.path.insert(0, ROOT)
+    pygame.init()
+    pygame.display.set_caption('TrueViolet Core | Pixel-perfect mobile')
+
     try:
-        from fuse.app import main as run
-        return run(root=ROOT)
-    except Exception:
-        return fail(traceback.format_exc())
+        # --- GLES 3.0 context ---
+        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_ES)
+        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
+        pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 0)
+        pygame.display.gl_set_attribute(pygame.GL_DOUBLEBUFFER, 1)
+
+        # --- Максимальная площадь: fullscreen + реальный размер экрана ---
+        # (0,0) + FULLSCREEN → pygame берёт native resolution
+        screen = pygame.display.set_mode((0, 0), DOUBLEBUF | OPENGL | FULLSCREEN)
+        w, h = screen.get_size()
+        print(f'Screen: {w}×{h} (native, 100% area)')
+
+        api = init_gles()
+        version = gl_text(api, GL_VERSION)
+        print('GL_VERSION:', version)
+        print('GL_RENDERER:', gl_text(api, GL_RENDERER))
+        print('GL_VENDOR:', gl_text(api, GL_VENDOR))
+        if 'OpenGL ES 3' not in version:
+            raise RuntimeError(f'Нужен GLES 3.0, получен контекст: {version}')
+
+        api['disable'](GL_DEPTH_TEST)
+        api['pixel_store'](GL_UNPACK_ALIGNMENT, 1)
+
+        programs = (compile_program(api, VERTEX_SHADER_300, LANDSCAPE_FRAGMENT),
+                    compile_program(api, VERTEX_SHADER_300, SCENE_FRAGMENT))
+        scene = 0
+        post_program = compile_program(api, VERTEX_SHADER_300, POST_FRAGMENT)
+        # CRT-программы создаём один раз и переиспользуем при resize
+        crt_glow_prog = compile_program(api, VERTEX_SHADER_300, crt.GLOW)
+        crt_screen_prog = compile_program(api, VERTEX_SHADER_300, crt.SCREEN)
+        quad = FullscreenQuad(api)
+
+        target, scene_uniforms, post_uniforms = create_resources(api, w, h)
+        background = Background(api, quad, w, h)
+        grade = bake_grade_lut(api, quad)   # LUT один раз, не трогаем при resize
+        use_grade = SNES_GRADE
+        tube = CrtPass(api, w, h, glow_program=crt_glow_prog, screen_program=crt_screen_prog)
+        use_crt = True
+        print('Color grade: universal LUT, strength =', color_grade.STRENGTH)
+
+        clock = pygame.time.Clock()
+        elapsed = 0.0
+        paused = False
+        running = True
+
+        print(f'Post FX: Bayer {BAYER_SIZE}×{BAYER_SIZE}, {COLOR_LEVELS} levels, pixel={PIXEL_SIZE:g} (1:1)')
+        print('Pixel-perfect: FBO = screen, GL_NEAREST, no stretch')
+        print('CRT opt: mediump, 2-tap, glow every', CrtPass.GLOW_EVERY, 'frame(s); anti-shimmer pack on')
+
+        def invalidate_fbo(fbo_id):
+            inv = api.get('invalidate_framebuffer')
+            if inv is not None:
+                att = (ctypes.c_uint * 1)(GL_COLOR)
+                inv(GL_FRAMEBUFFER, 1, att)
+
+        while running:
+            dt = min(clock.tick(60) / 1000.0, 0.05)
+
+            for event in pygame.event.get():
+                if event.type == QUIT:
+                    running = False
+                elif event.type == KEYDOWN:
+                    if event.key == K_ESCAPE:
+                        running = False
+                    elif event.key == K_SPACE:
+                        paused = not paused
+                    elif event.key == K_r:
+                        elapsed = 0.0
+                    elif event.key == K_v:
+                        use_crt = not use_crt
+                        if use_crt:
+                            tube._glow_age = 999  # форсировать glow при включении
+                    elif event.key == K_c:
+                        use_grade = not use_grade
+                    elif event.key == K_TAB:
+                        scene = 1 - scene
+                elif event.type == MOUSEBUTTONDOWN:
+                    if event.pos[1] < h * 0.15:    # тап по верху экрана
+                        use_grade = not use_grade
+                    elif event.pos[1] > h * 0.85:  # тап по низу экрана
+                        use_crt = not use_crt
+                        if use_crt:
+                            tube._glow_age = 999
+                    else:
+                        scene = 1 - scene
+                elif event.type == VIDEORESIZE:
+                    # Orientation change / resize → только FBO, программы и LUT не трогаем
+                    w, h = event.w, event.h
+                    if w > 0 and h > 0:
+                        target.release()
+                        target, scene_uniforms, post_uniforms = create_resources(api, w, h)
+                        background.release()
+                        background = Background(api, quad, w, h)
+                        tube.release(delete_programs=False)
+                        tube = CrtPass(api, w, h,
+                                       glow_program=crt_glow_prog,
+                                       screen_program=crt_screen_prog)
+                        print(f'Resized → {w}×{h}')
+
+            if not paused:
+                elapsed += dt
+
+            # PASS 1: SDF scene → FBO (точно w×h)
+            target.bind()
+            api['clear_color'](0.025, 0.035, 0.055, 1.0)
+            api['clear'](GL_COLOR_BUFFER_BIT)
+            draw_scene(api, quad, scene, programs, scene_uniforms, background, elapsed)
+            # после записи сцены можно инвалидировать (будет прочитана в post)
+            # invalidate после post, когда чтение закончено
+
+            # PASS 2: Bayer + grade → CRT.frame (если CRT) или сразу на экран
+            # Объединено: один bind + один clear вместо двух full-res проходов
+            if use_crt:
+                tube.frame.bind()
+            else:
+                api['bind_fbo'](GL_FRAMEBUFFER, 0)
+                api['viewport'](0, 0, w, h)
+            api['clear_color'](0.0, 0.0, 0.0, 1.0)
+            api['clear'](GL_COLOR_BUFFER_BIT)
+            api['active_texture'](GL_TEXTURE1)
+            api['bind_texture'](GL_TEXTURE_2D, grade.texture)
+            api['active_texture'](GL_TEXTURE0)
+            api['bind_texture'](GL_TEXTURE_2D, target.texture)
+            post_uniforms['uUseGrade'] = 1.0 if use_grade else 0.0
+            set_uniforms(api, post_program, post_uniforms)
+            quad.draw(post_program)
+            # scene FBO больше не нужен до следующего кадра
+            api['bind_fbo'](GL_FRAMEBUFFER, target.framebuffer)
+            invalidate_fbo(target.framebuffer)
+
+            if use_crt:
+                tube.present(quad)         # PASS 3: кинескоп (glow кэшируется)
+
+            pygame.display.flip()
+
+        target.release()
+        background.release()
+        grade.release()
+        tube.release(delete_programs=False)
+        for program in programs:
+            api['delete_program'](program)
+        api['delete_program'](post_program)
+        api['delete_program'](crt_glow_prog)
+        api['delete_program'](crt_screen_prog)
+
+    finally:
+        pygame.quit()
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        print(f'Application error: {exc}', file=sys.stderr)
+        raise
