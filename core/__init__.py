@@ -19,6 +19,7 @@ from .events import Event, EventHub, Subscription
 from .event_queue import EventQueue
 from .lifecycle import Lifecycle, LifecycleState
 from .dependency_container import DependencyContainer, Lifetime
+from .runtime import EngineRuntime
 
 __all__ = [
     "T", "EventHandler", "SupportsUpdate", "ClockProtocol", "Disposable",
@@ -31,5 +32,5 @@ __all__ = [
     "MonotonicClock", "Stopwatch", "TimeStep", "FixedStepAccumulator",
     "Scheduler", "ScheduledTask", "TaskHandle", "Phase", "Event",
     "EventHub", "Subscription", "EventQueue", "Lifecycle",
-    "LifecycleState", "DependencyContainer", "Lifetime",
+    "LifecycleState", "DependencyContainer", "Lifetime", "EngineRuntime",
 ]
