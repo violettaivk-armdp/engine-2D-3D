@@ -3,6 +3,7 @@
 import unittest
 
 from core import Scene, SceneFactory, SceneManager, SceneState
+from core.systems.scene import SceneTransitionQueue
 
 
 class TestScene(Scene):
@@ -24,6 +25,11 @@ class TestScene(Scene):
 
 
 class SceneContractsTests(unittest.TestCase):
+    def test_manager_preserves_injected_empty_transition_queue(self):
+        queue = SceneTransitionQueue()
+        manager = SceneManager(transition_queue=queue)
+        self.assertIs(manager.transitions, queue)
+
     def test_scene_lifecycle_states(self):
         scene = TestScene("menu", [])
         self.assertEqual(scene.scene_state, SceneState.CREATED)
