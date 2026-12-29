@@ -130,6 +130,7 @@ def init_gles():
     api['uniform_1f'] = bind('glUniform1f', None, [i, f])
     api['uniform_2f'] = bind('glUniform2f', None, [i, f, f])
     api['gen_buffers'] = bind('glGenBuffers', None, [i, ctypes.POINTER(u)])
+    api['delete_buffers'] = bind('glDeleteBuffers', None, [i, ctypes.POINTER(u)])
     api['bind_buffer'] = bind('glBindBuffer', None, [u, u])
     api['buffer_data'] = bind('glBufferData', None, [u, sz, ptr, u])
     api['enable_attrib'] = bind('glEnableVertexAttribArray', None, [u])
