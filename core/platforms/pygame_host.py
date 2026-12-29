@@ -207,14 +207,15 @@ class PygameApplicationHost:
                 pointers.append(PointerSample(fid, lx, ly, "touch", down=True, phase="down"))
             elif et == pg.FINGERMOTION:
                 fid = int(event.finger_id)
-                lx, ly = self._normalized_to_logical(event.x, event.y)
-                self._fingers[fid] = (lx, ly)
-                pointers.append(PointerSample(fid, lx, ly, "touch", down=True, phase="move"))
+                if fid in self._fingers:
+                    lx, ly = self._normalized_to_logical(event.x, event.y)
+                    self._fingers[fid] = (lx, ly)
+                    pointers.append(PointerSample(fid, lx, ly, "touch", down=True, phase="move"))
             elif et == pg.FINGERUP:
                 fid = int(event.finger_id)
                 prev = self._fingers.pop(fid, None)
-                fingers_released.add(fid)
                 if prev is not None:
+                    fingers_released.add(fid)
                     pointers.append(
                         PointerSample(fid, prev[0], prev[1], "touch", down=False, phase="up")
                     )
@@ -222,6 +223,18 @@ class PygameApplicationHost:
                 getattr(pg, "WINDOWFOCUSLOST", -1),
                 getattr(pg, "APP_WILLENTERBACKGROUND", -2),
             ):
+                for fid, (lx, ly) in self._fingers.items():
+                    pointers.append(
+                        PointerSample(fid, lx, ly, "touch", down=False, phase="cancel")
+                    )
+                    fingers_released.add(fid)
+                for button in sorted(self._mouse_buttons):
+                    pointers.append(
+                        PointerSample(
+                            -1, self._mouse_x, self._mouse_y, "mouse",
+                            down=False, phase="cancel", button=button,
+                        )
+                    )
                 self._keys.clear()
                 self._mouse_buttons.clear()
                 key_pulses.clear()
