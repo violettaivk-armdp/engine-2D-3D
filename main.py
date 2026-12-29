@@ -199,22 +199,31 @@ def compile_shader(api, source, kind):
 
 
 def compile_program(api, vertex_source, fragment_source):
-    vs = compile_shader(api, vertex_source, GL_VERTEX_SHADER)
-    fs = compile_shader(api, fragment_source, GL_FRAGMENT_SHADER)
-    program = api['create_program']()
-    api['attach_shader'](program, vs)
-    api['attach_shader'](program, fs)
-    api['bind_attrib'](program, 0, b'aPos')
-    api['link_program'](program)
-    status = ctypes.c_int()
-    api['get_program_iv'](program, GL_LINK_STATUS, ctypes.byref(status))
-    api['delete_shader'](vs)
-    api['delete_shader'](fs)
-    if not status.value:
-        log = get_log(api, program, True)
-        api['delete_program'](program)
-        raise RuntimeError('GLSL link error:\n' + log)
-    return program
+    vs = fs = program = 0
+    try:
+        vs = compile_shader(api, vertex_source, GL_VERTEX_SHADER)
+        fs = compile_shader(api, fragment_source, GL_FRAGMENT_SHADER)
+        program = api['create_program']()
+        if not program:
+            raise RuntimeError('glCreateProgram returned 0')
+        api['attach_shader'](program, vs)
+        api['attach_shader'](program, fs)
+        api['bind_attrib'](program, 0, b'aPos')
+        api['link_program'](program)
+        status = ctypes.c_int()
+        api['get_program_iv'](program, GL_LINK_STATUS, ctypes.byref(status))
+        if not status.value:
+            raise RuntimeError('GLSL link error:\\n' + get_log(api, program, True))
+        return program
+    except BaseException:
+        if program:
+            api['delete_program'](program)
+        raise
+    finally:
+        if vs:
+            api['delete_shader'](vs)
+        if fs:
+            api['delete_shader'](fs)
 
 
 VERTEX_SHADER_300 = '''#version 300 es
@@ -376,37 +385,58 @@ void main() {
 class RenderTarget:
     def __init__(self, api, width, height):
         self.api, self.width, self.height = api, width, height
-        tex, fbo = ctypes.c_uint(), ctypes.c_uint()
-        api['gen_textures'](1, ctypes.byref(tex))
-        api['gen_fbos'](1, ctypes.byref(fbo))
-        self.texture, self.framebuffer = tex.value, fbo.value
-        api['bind_texture'](GL_TEXTURE_2D, self.texture)
-        for pname, value in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST),
-                             (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
-                             (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
-                             (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
-            api['tex_parameter'](GL_TEXTURE_2D, pname, value)
-        api['tex_image'](GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, None)
-        api['bind_fbo'](GL_FRAMEBUFFER, self.framebuffer)
-        api['attach_texture'](GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, self.texture, 0)
-        status = api['check_fbo'](GL_FRAMEBUFFER)
-        if status != GL_FRAMEBUFFER_COMPLETE:
-            raise RuntimeError(f'Framebuffer incomplete: 0x{status:04X}')
-        api['bind_fbo'](GL_FRAMEBUFFER, 0)
-        api['bind_texture'](GL_TEXTURE_2D, 0)
-        self.owner = GpuResource('render-target', self._release_gpu)
+        self.texture = self.framebuffer = 0
+        self.owner = None
+        try:
+            tex, fbo = ctypes.c_uint(), ctypes.c_uint()
+            api['gen_textures'](1, ctypes.byref(tex))
+            self.texture = tex.value
+            if not self.texture:
+                raise RuntimeError('glGenTextures returned 0')
+            api['gen_fbos'](1, ctypes.byref(fbo))
+            self.framebuffer = fbo.value
+            if not self.framebuffer:
+                raise RuntimeError('glGenFramebuffers returned 0')
+            api['bind_texture'](GL_TEXTURE_2D, self.texture)
+            for pname, value in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST),
+                                 (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
+                                 (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
+                                 (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
+                api['tex_parameter'](GL_TEXTURE_2D, pname, value)
+            api['tex_image'](GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, None)
+            api['bind_fbo'](GL_FRAMEBUFFER, self.framebuffer)
+            api['attach_texture'](GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, self.texture, 0)
+            status = api['check_fbo'](GL_FRAMEBUFFER)
+            if status != GL_FRAMEBUFFER_COMPLETE:
+                raise RuntimeError(f'Framebuffer incomplete: 0x{status:04X}')
+            self.owner = GpuResource('render-target', self._release_gpu)
+            api['bind_fbo'](GL_FRAMEBUFFER, 0)
+            api['bind_texture'](GL_TEXTURE_2D, 0)
+        except BaseException:
+            self._release_gpu()
+            raise
 
     @property
     def resource_id(self):
-        return self.owner.resource_id
+        return self.owner.gpu_resource_id
 
     def _release_gpu(self):
-        fbo = ctypes.c_uint(self.framebuffer)
-        tex = ctypes.c_uint(self.texture)
-        self.api['delete_fbos'](1, ctypes.byref(fbo))
-        self.api['delete_textures'](1, ctypes.byref(tex))
+        errors = []
+        for key, attr in (('delete_fbos', 'framebuffer'), ('delete_textures', 'texture')):
+            handle = getattr(self, attr)
+            if handle:
+                try:
+                    value = ctypes.c_uint(handle)
+                    self.api[key](1, ctypes.byref(value))
+                    setattr(self, attr, 0)
+                except BaseException as exc:
+                    errors.append(exc)
+        if errors:
+            raise ExceptionGroup('RenderTarget cleanup failed', errors)
 
     def bind(self):
+        if self.owner is None or not self.owner.is_valid:
+            raise RuntimeError('RenderTarget belongs to an unavailable GL context')
         self.api['bind_fbo'](GL_FRAMEBUFFER, self.framebuffer)
         self.api['viewport'](0, 0, self.width, self.height)
 
@@ -414,30 +444,54 @@ class RenderTarget:
         invalidate_fbo(self.api, self.framebuffer)
 
     def release(self):
-        self.owner.dispose()
+        if self.owner is not None:
+            self.owner.dispose()
 
 
 class FullscreenQuad:
     def __init__(self, api):
         self.api = api
-        buffer = ctypes.c_uint()
-        api['gen_buffers'](1, ctypes.byref(buffer))
-        self.buffer = buffer.value
-        vertices = (ctypes.c_float * 8)(-1, -1, 1, -1, -1, 1, 1, 1)
-        api['bind_buffer'](GL_ARRAY_BUFFER, self.buffer)
-        api['buffer_data'](GL_ARRAY_BUFFER, ctypes.sizeof(vertices),
-                           ctypes.cast(vertices, ctypes.c_void_p), GL_STATIC_DRAW)
+        self.buffer = 0
+        self.owner = None
+        try:
+            buffer = ctypes.c_uint()
+            api['gen_buffers'](1, ctypes.byref(buffer))
+            self.buffer = buffer.value
+            if not self.buffer:
+                raise RuntimeError('glGenBuffers returned 0')
+            vertices = (ctypes.c_float * 8)(-1, -1, 1, -1, -1, 1, 1, 1)
+            api['bind_buffer'](GL_ARRAY_BUFFER, self.buffer)
+            api['buffer_data'](GL_ARRAY_BUFFER, ctypes.sizeof(vertices),
+                               ctypes.cast(vertices, ctypes.c_void_p), GL_STATIC_DRAW)
+            self.owner = GpuResource('fullscreen-quad', self._release_gpu)
+        except BaseException:
+            self._release_gpu()
+            raise
+
+    def _release_gpu(self):
+        if self.buffer:
+            value = ctypes.c_uint(self.buffer)
+            self.api['delete_buffers'](1, ctypes.byref(value))
+            self.buffer = 0
 
     def draw(self, program):
+        if self.owner is None or not self.owner.is_valid:
+            raise RuntimeError('FullscreenQuad belongs to an unavailable GL context')
         api = self.api
         loc = api['attrib_location'](program, b'aPos')
         if loc < 0:
             raise RuntimeError('Shader attribute aPos not found')
         api['bind_buffer'](GL_ARRAY_BUFFER, self.buffer)
         api['enable_attrib'](loc)
-        api['attrib_pointer'](loc, 2, GL_FLOAT, GL_FALSE, 0, ctypes.c_void_p(0))
-        api['draw_arrays'](GL_TRIANGLE_STRIP, 0, 4)
-        api['disable_attrib'](loc)
+        try:
+            api['attrib_pointer'](loc, 2, GL_FLOAT, GL_FALSE, 0, ctypes.c_void_p(0))
+            api['draw_arrays'](GL_TRIANGLE_STRIP, 0, 4)
+        finally:
+            api['disable_attrib'](loc)
+
+    def release(self):
+        if self.owner is not None:
+            self.owner.dispose()
 
 
 def set_uniforms(api, program, values):
