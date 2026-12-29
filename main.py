@@ -409,6 +409,9 @@ class RenderTarget:
         self.api['bind_fbo'](GL_FRAMEBUFFER, self.framebuffer)
         self.api['viewport'](0, 0, self.width, self.height)
 
+    def invalidate_color(self):
+        invalidate_fbo(self.api, self.framebuffer)
+
     def release(self):
         self.owner.dispose()
 
@@ -511,8 +514,6 @@ class CrtPass:
         self._glow_age = 999  # форсировать первый проход
         self._frame_counter = 0
 
-    def _invalidate(self, fbo):
-        invalidate_fbo(self.api, fbo)
 
     def present(self, quad, framebuffer=0, force_glow=False):
         api, (w, h) = self.api, self.size
@@ -526,7 +527,6 @@ class CrtPass:
             api['bind_texture'](GL_TEXTURE_2D, self.frame.texture)
             set_uniforms(api, self.glow_program, common)
             quad.draw(self.glow_program)
-            self._invalidate(self.halo.framebuffer)
             self._glow_age = 0
         else:
             self._glow_age += 1
@@ -540,10 +540,14 @@ class CrtPass:
         set_uniforms(api, self.screen_program,
                      dict(common, uGlow=1, uGlowSpan=(float(self.span[0]), float(self.span[1]))))
         quad.draw(self.screen_program)
-        # после чтения frame можно инвалидировать (нужно перебиндить)
-        api['bind_fbo'](GL_FRAMEBUFFER, self.frame.framebuffer)
-        self._invalidate(self.frame.framebuffer)
+
+        # Invalidate only after sampling; cached halo must survive when glow is reused.
+        self.frame.invalidate_color()
+        if self.GLOW_EVERY == 1:
+            self.halo.invalidate_color()
+
         api['bind_fbo'](GL_FRAMEBUFFER, framebuffer)
+        api['viewport'](0, 0, w, h)
 
     def release(self, delete_programs=True):
         self.frame.release()
