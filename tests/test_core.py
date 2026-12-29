@@ -491,12 +491,33 @@ class CoreContractsTests(unittest.TestCase):
             dependencies=("c",),
         )
         container.register("a", lambda: Service("A"), dependencies=("b",))
+        container.register("independent", lambda: Service("independent"))
         container.resolve("a")
-        with self.assertRaises(ExceptionGroup):
+        independent = container.resolve("independent")
+        dependent = next(
+            instance for instance in container._owned.values()
+            if instance.label == "B"
+        )
+        dependency = next(
+            instance for instance in container._owned.values()
+            if instance.label == "C"
+        )
+
+        with self.assertRaises(ExceptionGroup) as raised:
             container.close()
-        self.assertEqual(calls, ["A", "B"])
+
+        self.assertEqual(len(raised.exception.exceptions), 1)
+        self.assertIsInstance(raised.exception.exceptions[0], RuntimeError)
+        self.assertEqual(str(raised.exception.exceptions[0]), "B")
+        self.assertEqual(calls, ["A", "B", "independent"])
+        self.assertIn(id(dependent), container._owned)
+        self.assertIn(id(dependency), container._owned)
+        self.assertNotIn(id(independent), container._owned)
+
         container.close()
-        self.assertEqual(calls, ["A", "B", "B", "C"])
+
+        self.assertEqual(calls, ["A", "B", "independent", "B", "C"])
+        self.assertFalse(container._owned)
 
     def test_dependency_container_tracks_each_transient_dependency_instance(self):
         calls = []
