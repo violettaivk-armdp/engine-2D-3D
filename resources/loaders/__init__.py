@@ -23,6 +23,7 @@ def register_default_loaders(registry: LoaderRegistry | None = None) -> LoaderRe
 
 
 __all__ = [
+    "LoaderRegistry",
     "AudioLoader",
     "BinaryLoader",
     "FontLoader",
