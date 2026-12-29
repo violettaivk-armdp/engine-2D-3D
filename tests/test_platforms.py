@@ -103,16 +103,45 @@ class PlatformContractsTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             frame.fingers[9] = (90.0, 10.0)
 
-    def test_shutdown_is_terminal_and_host_cannot_restart(self):
+    def test_shutdown_then_start_reinitializes_host_state(self):
         host = create_application_host(profile=WINDOWS_PROFILE)
+        old_pygame = SimpleNamespace(quit=lambda: None)
+        host._pg = old_pygame
+        host._started = True
+        host._keys.add("space")
+        host._mouse_buttons.add(1)
+        host._fingers[7] = (12.0, 34.0)
+        host._suspended = True
+        host._resize_pending = True
+        host._quit = True
+        host._viewport = object()
         host.shutdown()
 
-        self.assertFalse(host.running)
-        with patch("core.platforms.pygame_host.configure_graphics_environment") as configure:
-            with self.assertRaisesRegex(RuntimeError, "cannot be restarted"):
-                host.start()
-        configure.assert_not_called()
-        self.assertFalse(host.running)
+        fake_opengl = SimpleNamespace(ERROR_CHECKING=True)
+        fake_pygame = SimpleNamespace(quit=lambda: None)
+        with (
+            patch.dict("sys.modules", {"OpenGL": fake_opengl, "pygame": fake_pygame}),
+            patch("core.platforms.pygame_host.configure_graphics_environment"),
+            patch("core.platforms.pygame_host._load_gl_api", return_value=object()),
+            patch.object(host, "_open_window") as open_window,
+            patch.object(host, "_refresh_display"),
+        ):
+            host.start()
+
+        open_window.assert_called_once_with()
+        self.assertTrue(host.running)
+        self.assertFalse(host._closed)
+        self.assertFalse(host._quit)
+        self.assertFalse(host._suspended)
+        self.assertFalse(host._resize_pending)
+        self.assertEqual(host._keys, set())
+        self.assertEqual(host._mouse_buttons, set())
+        self.assertEqual(host._fingers, {})
+        self.assertEqual(
+            (host._mouse_x, host._mouse_y),
+            (host.config.design_width * 0.5, host.config.design_height * 0.5),
+        )
+        self.assertIsNone(host._viewport)
 
     def test_repeated_start_while_running_is_idempotent(self):
         host = create_application_host(profile=WINDOWS_PROFILE)
