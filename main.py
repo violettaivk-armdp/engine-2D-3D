@@ -62,7 +62,6 @@ GL_LINEAR = 0x2601
 GL_CLAMP_TO_EDGE = 0x812F
 GL_FRAMEBUFFER = 0x8D40
 GL_COLOR_ATTACHMENT0 = 0x8CE0
-GL_COLOR = 0x1800  # for glInvalidateFramebuffer
 GL_FRAMEBUFFER_COMPLETE = 0x8CD5
 GL_COLOR_BUFFER_BIT = 0x00004000
 GL_DEPTH_TEST = 0x0B71
@@ -161,7 +160,7 @@ def invalidate_fbo(api, framebuffer):
     if inv is None:
         return
     api['bind_fbo'](GL_FRAMEBUFFER, framebuffer)
-    attachments = (ctypes.c_uint * 1)(GL_COLOR)
+    attachments = (ctypes.c_uint * 1)(GL_COLOR_ATTACHMENT0)
     inv(GL_FRAMEBUFFER, 1, attachments)
 
 
