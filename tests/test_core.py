@@ -3,7 +3,7 @@
 import unittest
 
 from core import (
-    Configuration, ConfigField, DependencyContainer, EntityId, Err, Event,
+    GpuResourceId, ResourceObjectId, Configuration, ConfigField, DependencyContainer, EntityId, Err, Event,
     EventHub, EventQueue, FixedStepAccumulator, Lifecycle, LifecycleState,
     EngineRuntime, MonotonicClock, Ok, Phase, Scheduler, TimeStep,
 )
@@ -15,6 +15,12 @@ class CoreContractsTests(unittest.TestCase):
     def test_identifier_round_trip(self):
         identifier = EntityId.new("entity")
         self.assertEqual(str(EntityId.parse(str(identifier), "entity")), str(identifier))
+
+    def test_resource_identity_types_are_distinct(self):
+        runtime_id = ResourceObjectId.new("texture")
+        gpu_id = GpuResourceId.new("texture")
+        self.assertIsNot(type(runtime_id), type(gpu_id))
+        self.assertNotEqual(runtime_id, gpu_id)
 
     def test_result_success_and_failure(self):
         self.assertTrue(Ok(None).is_ok)
@@ -126,7 +132,7 @@ class CoreContractsTests(unittest.TestCase):
     def test_gpu_resource_uses_shared_identity_and_disposes_once(self):
         released = []
         resource = GpuResource('texture', lambda: released.append(True))
-        identifier = resource.resource_id
+        identifier = resource.gpu_resource_id
         resource.dispose()
         resource.dispose()
         self.assertEqual(identifier.kind, 'texture')

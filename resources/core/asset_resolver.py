@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from .asset_manifest import AssetEntry
-from .resource_id import ResourceId
+from .asset_id import AssetId
 
 
 class AssetResolver:
@@ -23,5 +23,5 @@ class AssetResolver:
                 raise ValueError(f"Asset path escapes project root: {source}") from None
         return candidate
 
-    def resolve_id(self, resource_id: ResourceId, manifest) -> Path:
-        return self.resolve(manifest.get(resource_id))
+    def resolve_id(self, asset_id: AssetId, manifest) -> Path:
+        return self.resolve(manifest.get(asset_id))

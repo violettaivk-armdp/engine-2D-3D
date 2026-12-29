@@ -1,7 +1,7 @@
 """Lifecycle-aware ownership for GPU resources."""
 
 from collections.abc import Callable
-from core.identifiers import ResourceId
+from core.identifiers import GpuResourceId
 from core.lifecycle import Lifecycle
 
 
@@ -10,7 +10,7 @@ class GpuResource(Lifecycle):
 
     def __init__(self, kind: str, release_callback: Callable[[], None]):
         super().__init__()
-        self.resource_id = ResourceId.new(kind)
+        self.gpu_resource_id = GpuResourceId.new(kind)
         self._release_callback = release_callback
         self.initialize()
         self.start()

@@ -20,11 +20,11 @@ class Resource(Protocol):
 
 
 class ResourceRecord:
-    __slots__ = ("resource_id", "source", "resource_type", "state", "value",
+    __slots__ = ("asset_id", "source", "resource_type", "state", "value",
                  "error", "references", "generation")
 
-    def __init__(self, resource_id, source, resource_type):
-        self.resource_id = resource_id
+    def __init__(self, asset_id, source, resource_type):
+        self.asset_id = asset_id
         self.source = source
         self.resource_type = resource_type
         self.state = ResourceState.REGISTERED

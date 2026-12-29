@@ -29,6 +29,15 @@ class Identifier:
         return str(self.value)
 
 
+@dataclass(frozen=True, slots=True)
+class ResourceObjectId(Identifier):
+    """Identity of one concrete runtime resource object."""
+
+
+@dataclass(frozen=True, slots=True)
+class GpuResourceId(Identifier):
+    """Identity of one GPU allocation owned by the renderer."""
+
+
 EntityId = Identifier
-ResourceId = Identifier
 GameObjectId = Identifier

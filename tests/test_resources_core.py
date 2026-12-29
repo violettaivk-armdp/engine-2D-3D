@@ -6,7 +6,7 @@ from pathlib import Path
 
 from resources.core import (
     AssetEntry, AssetManifest, AssetResolver, AssetValidator,
-    LoaderRegistry, ResourceDefinition, ResourceId, ResourceManager,
+    LoaderRegistry, ResourceDefinition, AssetId, ResourceManager,
     ResourceState,
 )
 
@@ -33,15 +33,16 @@ class ResourcePipelineTests(unittest.TestCase):
         self.manager.close()
         self.temp.cleanup()
 
-    def test_logical_id_round_trip_and_manifest_serialization(self):
-        resource_id = ResourceId("scene", "background")
-        entry = AssetEntry(resource_id, "base.txt", "text")
+    def test_asset_id_round_trip_and_manifest_serialization(self):
+        asset_id = AssetId("scene", "background")
+        entry = AssetEntry(asset_id, "base.txt", "text")
         manifest = AssetManifest(assets=[entry])
         restored = AssetManifest.from_dict(manifest.to_dict())
-        self.assertEqual(restored.get(resource_id), entry)
+        self.assertEqual(restored.get(asset_id), entry)
+        self.assertEqual(str(AssetId.parse(str(asset_id))), "scene:background")
 
     def test_load_handle_release_and_stale_generation(self):
-        resource_id = ResourceId("asset", "base")
+        resource_id = AssetId("asset", "base")
         self.manager.register(ResourceDefinition(resource_id, "base.txt", "text"))
         first = self.manager.load(resource_id)
         second = self.manager.load(resource_id)
@@ -54,8 +55,8 @@ class ResourcePipelineTests(unittest.TestCase):
             _ = second.value
 
     def test_dependencies_load_before_owner_and_release_with_owner(self):
-        base_id = ResourceId("asset", "base")
-        derived_id = ResourceId("asset", "derived")
+        base_id = AssetId("asset", "base")
+        derived_id = AssetId("asset", "derived")
         manifest = AssetManifest(assets=[
             AssetEntry(base_id, "base.txt", "text"),
             AssetEntry(derived_id, "derived.txt", "text", (base_id,)),
@@ -69,8 +70,8 @@ class ResourcePipelineTests(unittest.TestCase):
 
     def test_manifest_validator_detects_missing_files_and_dependencies(self):
         entry = AssetEntry(
-            ResourceId("asset", "broken"), "absent.txt", "unsupported",
-            (ResourceId("asset", "missing"),),
+            AssetId("asset", "broken"), "absent.txt", "unsupported",
+            (AssetId("asset", "missing"),),
         )
         report = AssetValidator().validate(
             AssetManifest(assets=[entry]), self.resolver,
@@ -84,8 +85,8 @@ class ResourcePipelineTests(unittest.TestCase):
             self.resolver.resolve("../outside.txt")
 
     def test_dependency_cycle_is_rejected_at_load(self):
-        first = ResourceId("asset", "first")
-        second = ResourceId("asset", "second")
+        first = AssetId("asset", "first")
+        second = AssetId("asset", "second")
         self.manager.register(ResourceDefinition(first, "base.txt", "text", dependencies=(second,)))
         self.manager.register(ResourceDefinition(second, "derived.txt", "text", dependencies=(first,)))
         with self.assertRaisesRegex(RuntimeError, "Cyclic resource dependency"):

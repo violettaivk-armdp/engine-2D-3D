@@ -1,4 +1,4 @@
-"""Stable logical resource identifiers, independent of storage paths."""
+"""Stable logical project asset identifiers, independent of storage paths."""
 
 from dataclasses import dataclass
 import re
@@ -7,7 +7,7 @@ _PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
 @dataclass(frozen=True, slots=True, order=True)
-class ResourceId:
+class AssetId:
     namespace: str
     name: str
 
@@ -17,9 +17,9 @@ class ResourceId:
                 raise ValueError(f"{field} must be a non-empty identifier segment")
 
     @classmethod
-    def parse(cls, value: str) -> "ResourceId":
+    def parse(cls, value: str) -> "AssetId":
         if not isinstance(value, str) or value.count(":") != 1:
-            raise ValueError("Resource ID must use 'namespace:name' format")
+            raise ValueError("Asset ID must use 'namespace:name' format")
         namespace, name = value.split(":", 1)
         return cls(namespace, name)
 

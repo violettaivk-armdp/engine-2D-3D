@@ -4,7 +4,7 @@ from .types import (
     T, EventHandler, SupportsUpdate, ClockProtocol, Disposable,
     Configurable, ReadOnlyMapping, JsonValue, ConfigurationValues,
 )
-from .identifiers import Identifier, EntityId, ResourceId, GameObjectId
+from .identifiers import Identifier, EntityId, GameObjectId, ResourceObjectId, GpuResourceId
 from .result import Result, Ok, Err
 from .errors import (
     EngineError, ConfigurationError, DuplicateRegistrationError,
@@ -24,7 +24,7 @@ from .runtime import EngineRuntime
 __all__ = [
     "T", "EventHandler", "SupportsUpdate", "ClockProtocol", "Disposable",
     "Configurable", "ReadOnlyMapping", "JsonValue", "ConfigurationValues",
-    "Identifier", "EntityId", "ResourceId", "GameObjectId",
+    "Identifier", "EntityId", "GameObjectId", "ResourceObjectId", "GpuResourceId",
     "Result", "Ok", "Err", "EngineError", "ConfigurationError",
     "DuplicateRegistrationError", "MissingDependencyError",
     "DependencyCycleError", "LifecycleError", "SchedulerError",

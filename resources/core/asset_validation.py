@@ -10,7 +10,7 @@ from .asset_resolver import AssetResolver
 class ValidationIssue:
     code: str
     message: str
-    resource_id: str | None = None
+    asset_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -21,8 +21,8 @@ class ValidationReport:
     def is_valid(self) -> bool:
         return not self.issues
 
-    def add(self, code: str, message: str, resource_id: str | None = None) -> None:
-        self.issues.append(ValidationIssue(code, message, resource_id))
+    def add(self, code: str, message: str, asset_id: str | None = None) -> None:
+        self.issues.append(ValidationIssue(code, message, asset_id))
 
 
 class AssetValidator:
@@ -35,43 +35,43 @@ class AssetValidator:
         except ValueError as exc:
             report.add("duplicate_id", str(exc))
 
-        known = {entry.resource_id for entry in manifest.assets}
-        graph = {entry.resource_id: entry.dependencies for entry in manifest.assets}
+        known = {entry.asset_id for entry in manifest.assets}
+        graph = {entry.asset_id: entry.dependencies for entry in manifest.assets}
         for entry in manifest.assets:
             for dependency in entry.dependencies:
                 if dependency not in known:
                     report.add("missing_dependency",
-                               f"Unknown dependency: {dependency}", str(entry.resource_id))
+                               f"Unknown dependency: {dependency}", str(entry.asset_id))
             if supported_types is not None and entry.resource_type not in supported_types:
                 report.add("unsupported_type",
                            f"Unsupported resource type: {entry.resource_type}",
-                           str(entry.resource_id))
+                           str(entry.asset_id))
             try:
                 path = resolver.resolve(entry)
                 if check_files and not path.is_file():
                     report.add("missing_source", f"Asset file does not exist: {path}",
-                               str(entry.resource_id))
+                               str(entry.asset_id))
             except (ValueError, OSError) as exc:
-                report.add("invalid_source", str(exc), str(entry.resource_id))
+                report.add("invalid_source", str(exc), str(entry.asset_id))
 
         visiting: set = set()
         visited: set = set()
 
-        def visit(resource_id, trail):
-            if resource_id in visiting:
-                cycle = " -> ".join(str(item) for item in (*trail, resource_id))
+        def visit(asset_id, trail):
+            if asset_id in visiting:
+                cycle = " -> ".join(str(item) for item in (*trail, asset_id))
                 report.add("dependency_cycle", f"Dependency cycle: {cycle}",
-                           str(resource_id))
+                           str(asset_id))
                 return
-            if resource_id in visited:
+            if asset_id in visited:
                 return
-            visiting.add(resource_id)
-            for dependency in graph.get(resource_id, ()):
+            visiting.add(asset_id)
+            for dependency in graph.get(asset_id, ()):
                 if dependency in known:
-                    visit(dependency, (*trail, resource_id))
-            visiting.remove(resource_id)
-            visited.add(resource_id)
+                    visit(dependency, (*trail, asset_id))
+            visiting.remove(asset_id)
+            visited.add(asset_id)
 
-        for resource_id in graph:
-            visit(resource_id, ())
+        for asset_id in graph:
+            visit(asset_id, ())
         return report
