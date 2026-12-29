@@ -30,7 +30,6 @@ from pygame.locals import (
 )
 from core import EngineRuntime, Phase
 from resources.core import AssetId, AssetResolver, ResourceDefinition, ResourceManager
-from render.resources import GpuResource
 from render.core.trueviolet_core import CORE_GLSL
 from scenes import scene_landscape
 import color_grade
@@ -631,11 +630,12 @@ class CrtPass:
 
 class Background:
     """Фон в логическом разрешении; тонкие линии сохраняются."""
-    def __init__(self, api, quad, w, h):
+    def __init__(self, api, quad, w, h, downscale_program=None):
         self.api = api
         self.target = None
         self.source = 0
-        program = 0
+        program = downscale_program or 0
+        owns_program = downscale_program is None
         (sw, sh, data, tw, th, step, origin_y,
          self.slack) = scene_landscape.load_source(w, h, PIXEL_SIZE)
         try:
@@ -652,7 +652,8 @@ class Background:
                              GL_RGB, GL_UNSIGNED_BYTE, data)
             self.target = RenderTarget(api, tw, th)
             self.texture = self.target.texture
-            program = compile_program(api, VERTEX_SHADER_300, DOWNSCALE_FRAGMENT)
+            if owns_program:
+                program = compile_program(api, VERTEX_SHADER_300, DOWNSCALE_FRAGMENT)
             self.target.bind()
             api['bind_texture'](GL_TEXTURE_2D, self.source)
             set_uniforms(api, program, {
@@ -664,7 +665,7 @@ class Background:
                 self.target.release()
             raise
         finally:
-            if program:
+            if owns_program and program:
                 api['delete_program'](program)
             if self.source:
                 source_id = ctypes.c_uint(self.source)
@@ -687,8 +688,8 @@ class _ManagedValue:
 
     def unload(self):
         if self._release is not None:
-            release, self._release = self._release, None
-            release()
+            self._release()
+            self._release = None
 
 
 class _FactoryLoader:
@@ -725,14 +726,15 @@ def create_resource_manager(api, width, height):
     glow_id = define('shader-crt-glow', lambda: _managed_program(api, VERTEX_SHADER_300, crt.GLOW))
     crt_screen_id = define('shader-crt-screen', lambda: _managed_program(api, VERTEX_SHADER_300, crt.SCREEN))
     lut_id = define('shader-grade-lut', lambda: _managed_program(api, VERTEX_SHADER_300, LUT_FRAGMENT))
+    downscale_id = define('shader-background-downscale', lambda: _managed_program(api, VERTEX_SHADER_300, DOWNSCALE_FRAGMENT))
     target_id = define('scene-target', lambda: RenderTarget(api, width, height))
-    background_id = define('landscape-background', lambda: Background(api, manager.get(quad_id).value, width, height), (quad_id,))
+    background_id = define('landscape-background', lambda: Background(api, manager.get(quad_id).value, width, height, manager.get(downscale_id).value.value), (quad_id, downscale_id))
     grade_id = define('grade-lut', lambda: bake_grade_lut(api, manager.get(quad_id).value, manager.get(lut_id).value), (quad_id, lut_id))
     crt_id = define('crt-pipeline', lambda: CrtPass(api, width, height, glow_program=manager.get(glow_id).value, screen_program=manager.get(crt_screen_id).value), (glow_id, crt_screen_id))
 
     handles = {}
     try:
-        for asset_id in (quad_id, landscape_id, planet_id, post_id, glow_id, crt_screen_id, lut_id,
+        for asset_id in (quad_id, landscape_id, planet_id, post_id, glow_id, crt_screen_id, lut_id, downscale_id,
                          target_id, background_id, grade_id, crt_id):
             handles[asset_id] = manager.load(asset_id)
     except BaseException:
