@@ -31,6 +31,7 @@ class ResourceManager:
         with self._lock:
             self._ensure_open()
             self._validate_replacement(definition, replace)
+            self._validate_registration_graph((definition,))
             self.registry.register(definition, replace=replace)
 
     def register_manifest(self, manifest: AssetManifest, *, replace: bool = False) -> None:
@@ -43,15 +44,10 @@ class ResourceManager:
                     dict(entry.metadata), tuple(entry.dependencies))
                 for entry in manifest.assets
             )
-            batch_ids = {item.asset_id for item in definitions}
             for definition in definitions:
                 self._validate_replacement(definition, replace)
-                for dependency_id in definition.dependencies:
-                    if dependency_id not in batch_ids and not self.registry.contains(dependency_id):
-                        raise KeyError(
-                            f"Unknown dependency {dependency_id} for {definition.asset_id}")
 
-            self._validate_manifest_graph(definitions)
+            self._validate_registration_graph(definitions)
             self.registry.register_many(definitions, replace=replace)
 
     def load(self, asset_id: AssetId) -> ResourceHandle:
@@ -295,21 +291,28 @@ class ResourceManager:
                 raise RuntimeError(
                     f"Cannot replace resource used by loaded dependents: {definition.asset_id}")
 
-    def _validate_manifest_graph(self, definitions: tuple[ResourceDefinition, ...]) -> None:
+    def _validate_registration_graph(
+            self, definitions: tuple[ResourceDefinition, ...]) -> None:
         graph = {item.asset_id: item.dependencies for item in self.registry}
         graph.update({item.asset_id: item.dependencies for item in definitions})
+
+        for asset_id, dependencies in graph.items():
+            for dependency_id in dependencies:
+                if dependency_id not in graph:
+                    raise KeyError(
+                        f"Unknown dependency {dependency_id} for {asset_id}")
+
         visiting: set[AssetId] = set()
         visited: set[AssetId] = set()
 
         def visit(asset_id: AssetId) -> None:
             if asset_id in visiting:
-                raise ValueError(f"Manifest dependency cycle at {asset_id}")
+                raise ValueError(f"Resource dependency cycle at {asset_id}")
             if asset_id in visited:
                 return
             visiting.add(asset_id)
-            for dependency_id in graph.get(asset_id, ()):
-                if dependency_id in graph:
-                    visit(dependency_id)
+            for dependency_id in graph[asset_id]:
+                visit(dependency_id)
             visiting.remove(asset_id)
             visited.add(asset_id)
 
