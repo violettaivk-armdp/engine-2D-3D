@@ -16,24 +16,37 @@ class SystemRegistry:
         self._lock = RLock()
 
     def register(self, system: System, *, replace: bool = False) -> System:
-        if not isinstance(system, System):
-            raise TypeError("system must be an instance of System")
+        self.register_many((system,), replace=replace)
+        return system
+
+    def register_many(self, systems, *, replace: bool = False) -> tuple[System, ...]:
+        batch = tuple(systems)
         with self._lock:
-            existing = self._systems.get(system.name)
-            if existing is not None and not replace:
-                raise DuplicateRegistrationError(f"System already registered: {system.name}")
-            if existing is system:
-                return system
-            self._systems[system.name] = system
+            staged = dict(self._systems)
+            seen: set[str] = set()
+            for system in batch:
+                if not isinstance(system, System):
+                    raise TypeError("systems must contain only System instances")
+                if system.name in seen:
+                    raise DuplicateRegistrationError(
+                        f"System appears more than once in registration batch: {system.name}"
+                    )
+                seen.add(system.name)
+                existing = staged.get(system.name)
+                if existing is not None and existing is not system and not replace:
+                    raise DuplicateRegistrationError(
+                        f"System already registered: {system.name}"
+                    )
+                staged[system.name] = system
+
+            previous = self._systems
+            self._systems = staged
             try:
                 self.validate()
             except BaseException:
-                if existing is None:
-                    self._systems.pop(system.name, None)
-                else:
-                    self._systems[system.name] = existing
+                self._systems = previous
                 raise
-            return system
+            return batch
 
     def unregister(self, name: str) -> System:
         with self._lock:
