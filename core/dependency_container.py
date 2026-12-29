@@ -205,10 +205,10 @@ class DependencyContainer:
             if instance_id in visited:
                 return
             visited.add(instance_id)
+            for dependent_id, dependencies in tuple(self._dependencies.items()):
+                if instance_id in dependencies and dependent_id in self._owned:
+                    visit(dependent_id)
             ordered.append(instance_id)
-            for dependency_id in self._dependencies.get(instance_id, ()):
-                if dependency_id in self._owned:
-                    visit(dependency_id)
 
         for instance_id in tuple(self._owned):
             visit(instance_id)
