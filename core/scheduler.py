@@ -9,10 +9,11 @@ from .errors import SchedulerError
 
 class Phase(IntEnum):
     PRE_UPDATE = 0
-    UPDATE = 1
-    POST_UPDATE = 2
-    RENDER = 3
-    LATE = 4
+    FIXED_UPDATE = 1
+    UPDATE = 2
+    POST_UPDATE = 3
+    RENDER = 4
+    LATE = 5
 
 
 @dataclass(order=True, slots=True)
