@@ -581,6 +581,72 @@ class CoreContractsTests(unittest.TestCase):
         container.close()
         self.assertCountEqual(calls, ["owner", "declared", "dynamic", "replacement"])
 
+    def test_dependency_container_transient_owners_keep_their_own_dependency_instances(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        container.register("dependency", lambda: Service("dependency"), lifetime="transient")
+        container.register(
+            "owner", lambda: Service("owner"), lifetime="transient",
+            dependencies=("dependency",),
+        )
+        first = container.resolve("owner")
+        second = container.resolve("owner")
+        first_dependency = next(
+            dependency_id
+            for dependency_id in container._dependencies[id(first)]
+        )
+        second_dependency = next(
+            dependency_id
+            for dependency_id in container._dependencies[id(second)]
+        )
+        self.assertNotEqual(first_dependency, second_dependency)
+        self.assertEqual(container._dependencies[id(first)], {first_dependency})
+        self.assertEqual(container._dependencies[id(second)], {second_dependency})
+        container.close()
+        self.assertEqual(calls, ["owner", "dependency", "owner", "dependency"])
+
+    def test_dependency_container_replacing_alias_removes_only_its_declared_edges(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        dependency_a = Service("A")
+        dependency_b = Service("B")
+        shared = Service("shared")
+        replacement = Service("replacement")
+        container.register_instance("a", dependency_a, owned=True)
+        container.register_instance("b", dependency_b, owned=True)
+        container.register_instance(
+            "first", shared, owned=True, dependencies=("a",)
+        )
+        container.register_instance(
+            "second", shared, owned=True, dependencies=("b",)
+        )
+
+        container.register_instance("first", replacement, replace=True, owned=True)
+        container._rebuild_declared_edges()
+        self.assertEqual(
+            container._declared_dependencies[id(shared)], {id(dependency_b)}
+        )
+        container.close()
+        self.assertLess(calls.index("shared"), calls.index("B"))
+        self.assertEqual(calls.count("shared"), 1)
+        self.assertEqual(calls.count("replacement"), 1)
+
     def test_dependency_container_provider_exception_keeps_resolved_dependencies_owned(self):
         calls = []
 
