@@ -153,6 +153,202 @@ class CoreContractsTests(unittest.TestCase):
         with self.assertRaises(LifecycleError):
             lifecycle.dispose_step("invalid", lambda: None)
 
+    def test_dependency_container_replacement_disposes_existing_singleton(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        old = Service("old")
+        new = Service("new")
+        container.register_instance("service", old, owned=True)
+        container.register_instance("service", new, replace=True, owned=True)
+        self.assertEqual(calls, ["old"])
+        self.assertIs(container.resolve("service"), new)
+        container.close()
+        self.assertEqual(calls, ["old", "new"])
+
+    def test_dependency_container_clear_continues_after_disposal_error(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label, fail=False):
+                self.label = label
+                self.fail = fail
+
+            def dispose(self):
+                calls.append(self.label)
+                if self.fail:
+                    self.fail = False
+                    raise RuntimeError(self.label)
+
+        container = DependencyContainer()
+        container.register_instance("first", Service("first", fail=True), owned=True)
+        container.register_instance("second", Service("second"), owned=True)
+        with self.assertRaises(ExceptionGroup):
+            container.clear(dispose=True)
+        self.assertCountEqual(calls, ["first", "second"])
+        container.close()
+        self.assertEqual(calls.count("first"), 2)
+        self.assertEqual(calls.count("second"), 1)
+
+    def test_dependency_container_scope_owns_only_local_instances(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        root = DependencyContainer()
+        root.register_instance("root", Service("root"), owned=True)
+        child = root.create_scope("scene")
+        child.register_instance("scene", Service("scene"), owned=True)
+        self.assertIs(child.resolve("root"), root.resolve("root"))
+        child.close()
+        self.assertEqual(calls, ["scene"])
+        self.assertFalse(root.closed)
+        root.close()
+        self.assertEqual(calls, ["scene", "root"])
+
+    def test_dependency_container_disposes_dependents_before_dependencies(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        container.register_instance("database", Service("database"), owned=True)
+        container.register_instance(
+            "repository", Service("repository"), owned=True, dependencies=("database",)
+        )
+        container.register_instance(
+            "controller", Service("controller"), owned=True, dependencies=("repository",)
+        )
+        container.close()
+        self.assertEqual(calls, ["controller", "repository", "database"])
+
+    def test_dependency_container_replacement_failure_preserves_registration(self):
+        class Service:
+            def dispose(self):
+                raise RuntimeError("cannot release")
+
+        container = DependencyContainer()
+        old = Service()
+        container.register_instance("service", old, owned=True)
+        with self.assertRaisesRegex(RuntimeError, "cannot release"):
+            container.register_instance("service", object(), replace=True)
+        self.assertIs(container.resolve("service"), old)
+
+    def test_runtime_disposes_dependency_container(self):
+        calls = []
+
+        class Service:
+            def dispose(self):
+                calls.append("disposed")
+
+        runtime = EngineRuntime()
+        runtime.container.register_instance("service", Service(), owned=True)
+        runtime.initialize()
+        runtime.start()
+        runtime.dispose()
+        self.assertEqual(calls, ["disposed"])
+        self.assertTrue(runtime.container.closed)
+
+    def test_dependency_container_transient_instances_are_disposed(self):
+        calls = []
+
+        class Service:
+            def dispose(self):
+                calls.append("disposed")
+
+        container = DependencyContainer()
+        container.register("service", Service, lifetime="transient")
+        container.resolve("service")
+        container.resolve("service")
+        container.close()
+        self.assertEqual(calls, ["disposed", "disposed"])
+
+    def test_dependency_container_parent_lookup_does_not_cache_parent_instance(self):
+        root = DependencyContainer()
+        instance = object()
+        root.register_instance("shared", instance, owned=True)
+        child = root.create_scope()
+        self.assertIs(child.resolve("shared"), instance)
+        child.close()
+        self.assertIs(root.resolve("shared"), instance)
+        root.close()
+
+    def test_dependency_container_closed_scope_rejects_resolution(self):
+        container = DependencyContainer()
+        container.close()
+        with self.assertRaises(RuntimeError):
+            container.resolve("anything")
+
+    def test_dependency_container_transient_dependency_order(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        container.register("dependency", lambda: Service("dependency"), lifetime="transient")
+        container.register(
+            "owner", lambda: Service("owner"), lifetime="transient", dependencies=("dependency",)
+        )
+        container.resolve("owner")
+        container.close()
+        self.assertEqual(calls, ["owner", "dependency"])
+
+    def test_dependency_container_clear_retry_keeps_failed_instances(self):
+        calls = []
+
+        class Service:
+            def __init__(self):
+                self.fail = True
+
+            def dispose(self):
+                calls.append("attempt")
+                if self.fail:
+                    self.fail = False
+                    raise RuntimeError("temporary")
+
+        container = DependencyContainer()
+        service = Service()
+        container.register_instance("service", service, owned=True)
+        with self.assertRaises(ExceptionGroup):
+            container.clear(dispose=True)
+        container.close()
+        self.assertEqual(calls, ["attempt", "attempt"])
+
+    def test_dependency_container_clear_non_disposing_drops_owned_instances(self):
+        calls = []
+
+        class Service:
+            def dispose(self):
+                calls.append("disposed")
+
+        container = DependencyContainer()
+        container.register_instance("service", Service(), owned=True)
+        container.clear(dispose=False)
+        container.close()
+        self.assertEqual(calls, [])
+
     def test_dependency_container_lifetimes_and_cycles(self):
         container = DependencyContainer()
         container.register("singleton", object)
