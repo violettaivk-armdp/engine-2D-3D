@@ -7,7 +7,9 @@ Game projects must not import Pygame for windowing or input when they use
 
 from __future__ import annotations
 
+import importlib
 import os
+import warnings
 from typing import Any
 
 from core.platforms import (
@@ -23,6 +25,23 @@ from core.platforms.host_api import (
     compute_cover_display,
 )
 from core.input import InputSnapshot
+
+
+def _load_gl_api(profile: PlatformProfile):
+    """Load the API matching the active context without changing the SDL path."""
+    if profile.graphics_api == "opengles":
+        try:
+            return importlib.import_module("OpenGL.GLES3")
+        except ModuleNotFoundError as error:
+            if error.name != "OpenGL.GLES3":
+                raise
+            warnings.warn(
+                "PyOpenGL GLES3 bindings are unavailable; falling back to the "
+                "previous OpenGL.GL binding for compatibility.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+    return importlib.import_module("OpenGL.GL")
 
 
 class PygameApplicationHost:
@@ -90,10 +109,10 @@ class PygameApplicationHost:
         if os.environ.get("TRUEVIOLET_GL_CHECK") != "1":
             OpenGL.ERROR_CHECKING = False
         import pygame
-        from OpenGL import GL
+        gl_api = _load_gl_api(self._profile)
 
         self._pg = pygame
-        self._gl = GL
+        self._gl = gl_api
         try:
             self._open_window()
         except BaseException:
