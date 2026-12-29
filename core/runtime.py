@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from .clock import MonotonicClock
+from .dependency_container import DependencyContainer
 from .event_queue import EventQueue
 from .events import Event, EventHub
 from .lifecycle import Lifecycle
@@ -11,7 +12,7 @@ from .timestep import FixedStepAccumulator, TimeStep
 
 
 class EngineRuntime(Lifecycle):
-    """Owns the frame clock, phase scheduler and queued event pipeline."""
+    """Owns frame services and the root dependency scope."""
 
     def __init__(self, *, event_capacity: int = 4096, fixed_delta: float | None = None,
                  max_fixed_steps: int = 8):
@@ -19,6 +20,7 @@ class EngineRuntime(Lifecycle):
         self.clock = MonotonicClock()
         self.scheduler = Scheduler()
         self.tasks = TaskSystem()
+        self.container = DependencyContainer(name="engine")
         self.events = EventHub()
         self.event_queue = EventQueue(event_capacity)
         self._last_time = None
@@ -79,7 +81,17 @@ class EngineRuntime(Lifecycle):
         self.event_queue.clear()
 
     def on_dispose(self) -> None:
-        self.scheduler.clear()
-        self.tasks.close()
-        self.events.clear()
-        self.event_queue.clear()
+        errors: list[BaseException] = []
+        for callback in (
+            self.scheduler.clear,
+            self.tasks.close,
+            self.events.clear,
+            self.event_queue.clear,
+            self.container.close,
+        ):
+            try:
+                callback()
+            except BaseException as error:
+                errors.append(error)
+        if errors:
+            raise ExceptionGroup("EngineRuntime cleanup failed", errors)
