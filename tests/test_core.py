@@ -520,6 +520,23 @@ class CoreContractsTests(unittest.TestCase):
         container.close()
         self.assertEqual(calls, ["owner", "leaf", "owner", "leaf"])
 
+    def test_dependency_container_alias_resolution_does_not_create_self_dependency(self):
+        calls = []
+
+        class Service:
+            def dispose(self):
+                calls.append("disposed")
+
+        container = DependencyContainer()
+        shared = Service()
+        container.register_instance("alias", shared, owned=True)
+        container.register("owner", lambda: container.resolve("alias"))
+
+        self.assertIs(container.resolve("owner"), shared)
+        self.assertEqual(container._dependencies[id(shared)], set())
+        container.close()
+        self.assertEqual(calls, ["disposed"])
+
     def test_dependency_container_dynamic_singleton_dependency_is_recorded_once(self):
         calls = []
 
