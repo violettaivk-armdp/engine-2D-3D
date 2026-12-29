@@ -32,6 +32,7 @@ from core.systems.scene import Scene, SceneFactory, SceneManager
 from resources.core import AssetId, AssetResolver, ResourceDefinition, ResourceManager
 from render.resources import GpuResource
 from render.core.trueviolet_core import CORE_GLSL
+from render.core.shader_compiler import compile_shader as compile_shader_common, compile_program as compile_program_common
 from scenes import scene_landscape
 import color_grade
 import crt
@@ -184,48 +185,49 @@ def get_log(api, obj, is_program=False):
     return buffer.value.decode('utf-8', 'replace')
 
 
+def _shader_compiler_api(api):
+    def shader_source(shader, source):
+        encoded = source.encode('utf-8')
+        source_ptr = ctypes.c_char_p(encoded)
+        api['shader_source'](shader, 1, ctypes.byref(source_ptr), None)
+
+    def shader_status(shader):
+        status = ctypes.c_int()
+        api['get_shader_iv'](shader, GL_COMPILE_STATUS, ctypes.byref(status))
+        return bool(status.value)
+
+    def program_status(program):
+        status = ctypes.c_int()
+        api['get_program_iv'](program, GL_LINK_STATUS, ctypes.byref(status))
+        return bool(status.value)
+
+    return {
+        'create_shader': api['create_shader'],
+        'shader_source': shader_source,
+        'compile_shader': api['compile_shader'],
+        'shader_compiled': shader_status,
+        'shader_log': lambda shader: get_log(api, shader),
+        'delete_shader': api['delete_shader'],
+        'create_program': api['create_program'],
+        'attach_shader': api['attach_shader'],
+        'bind_attribute': lambda program, index, name: api['bind_attrib'](
+            program, index, name.encode('utf-8')),
+        'link_program': api['link_program'],
+        'program_linked': program_status,
+        'program_log': lambda program: get_log(api, program, True),
+        'delete_program': api['delete_program'],
+    }
+
+
 def compile_shader(api, source, kind):
-    shader = api['create_shader'](kind)
-    encoded = source.encode('utf-8')
-    source_ptr = ctypes.c_char_p(encoded)
-    api['shader_source'](shader, 1, ctypes.byref(source_ptr), None)
-    api['compile_shader'](shader)
-    status = ctypes.c_int()
-    api['get_shader_iv'](shader, GL_COMPILE_STATUS, ctypes.byref(status))
-    if not status.value:
-        log = get_log(api, shader)
-        api['delete_shader'](shader)
-        raise RuntimeError('GLSL compile error:\n' + log)
-    return shader
+    return compile_shader_common(_shader_compiler_api(api), source, kind)
 
 
 def compile_program(api, vertex_source, fragment_source):
-    vs = fs = program = 0
-    try:
-        vs = compile_shader(api, vertex_source, GL_VERTEX_SHADER)
-        fs = compile_shader(api, fragment_source, GL_FRAGMENT_SHADER)
-        program = api['create_program']()
-        if not program:
-            raise RuntimeError('glCreateProgram returned 0')
-        api['attach_shader'](program, vs)
-        api['attach_shader'](program, fs)
-        api['bind_attrib'](program, 0, b'aPos')
-        api['link_program'](program)
-        status = ctypes.c_int()
-        api['get_program_iv'](program, GL_LINK_STATUS, ctypes.byref(status))
-        if not status.value:
-            raise RuntimeError('GLSL link error:\\n' + get_log(api, program, True))
-        return program
-    except BaseException:
-        if program:
-            api['delete_program'](program)
-        raise
-    finally:
-        if vs:
-            api['delete_shader'](vs)
-        if fs:
-            api['delete_shader'](fs)
-
+    return compile_program_common(
+        _shader_compiler_api(api), vertex_source, fragment_source,
+        GL_VERTEX_SHADER, GL_FRAGMENT_SHADER,
+    )
 
 VERTEX_SHADER_300 = '''#version 300 es
 precision highp float;
