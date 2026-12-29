@@ -1,6 +1,5 @@
-"""Central resource ownership, loading, handles and deterministic unloading."""
+"""Central resource ownership, dependency loading and deterministic unloading."""
 
-from pathlib import Path
 from threading import RLock
 from typing import Any
 
@@ -21,6 +20,7 @@ class ResourceManager:
         self.registry = registry or ResourceRegistry()
         self.loaders = loaders or LoaderRegistry()
         self._records: dict[ResourceId, ResourceRecord] = {}
+        self._dependencies: dict[ResourceId, tuple[ResourceId, ...]] = {}
         self._lock = RLock()
         self._closed = False
 
@@ -35,40 +35,56 @@ class ResourceManager:
 
     def register_manifest(self, manifest: AssetManifest, *, replace: bool = False) -> None:
         for entry in manifest.assets:
-            self.register(ResourceDefinition(entry.resource_id, entry.source,
-                                             entry.resource_type, dict(entry.metadata)),
-                          replace=replace)
+            self.register(ResourceDefinition(
+                entry.resource_id, entry.source, entry.resource_type,
+                dict(entry.metadata), tuple(entry.dependencies)), replace=replace)
 
     def load(self, resource_id: ResourceId) -> ResourceHandle:
         with self._lock:
             self._ensure_open()
-            definition = self.registry.get(resource_id)
-            record = self._records.get(resource_id)
-            if record is not None and record.state is ResourceState.LOADED:
+            return self._load(resource_id)
+
+    def _load(self, resource_id: ResourceId) -> ResourceHandle:
+        definition = self.registry.get(resource_id)
+        record = self._records.get(resource_id)
+        if record is not None:
+            if record.state is ResourceState.LOADED:
                 record.references += 1
                 return ResourceHandle(self, resource_id, record.generation)
+            if record.state is ResourceState.LOADING:
+                raise RuntimeError(f"Cyclic resource dependency detected at {resource_id}")
 
-            loader = self.loaders.get(definition.resource_type)
-            record = record or ResourceRecord(resource_id, definition.source,
-                                               definition.resource_type)
-            record.state = ResourceState.LOADING
-            record.error = None
-            self._records[resource_id] = record
-            try:
-                source = self.resolver.resolve(definition.source)
-                value = loader.load(source, definition.metadata)
-                if value is None:
-                    raise RuntimeError(f"Loader returned None for {resource_id}")
-            except Exception as exc:
-                record.state = ResourceState.FAILED
-                record.error = exc
-                record.value = None
-                raise
-            record.value = value
-            record.state = ResourceState.LOADED
-            record.references = 1
-            record.generation += 1
-            return ResourceHandle(self, resource_id, record.generation)
+        loader = self.loaders.get(definition.resource_type)
+        record = record or ResourceRecord(resource_id, definition.source,
+                                           definition.resource_type)
+        record.state = ResourceState.LOADING
+        record.error = None
+        self._records[resource_id] = record
+
+        acquired_dependencies: list[ResourceId] = []
+        try:
+            for dependency_id in definition.dependencies:
+                self._load(dependency_id)
+                acquired_dependencies.append(dependency_id)
+            source = self.resolver.resolve(definition.source)
+            value = loader.load(source, definition.metadata)
+            if value is None:
+                raise RuntimeError(f"Loader returned None for {resource_id}")
+        except Exception as exc:
+            for dependency_id in reversed(acquired_dependencies):
+                self.unload(dependency_id)
+            record.state = ResourceState.FAILED
+            record.error = exc
+            record.value = None
+            record.references = 0
+            raise
+
+        record.value = value
+        record.state = ResourceState.LOADED
+        record.references = 1
+        record.generation += 1
+        self._dependencies[resource_id] = tuple(acquired_dependencies)
+        return ResourceHandle(self, resource_id, record.generation)
 
     def acquire(self, resource_id: ResourceId) -> ResourceHandle:
         return self.load(resource_id)
@@ -89,6 +105,7 @@ class ResourceManager:
                 record.references -= 1
                 if record.references:
                     return False
+            dependencies = self._dependencies.pop(resource_id, ())
             value = record.value
             try:
                 unload = getattr(value, "unload", None)
@@ -103,6 +120,8 @@ class ResourceManager:
                 record.state = ResourceState.UNLOADED
                 record.references = 0
                 record.generation += 1
+            for dependency_id in reversed(dependencies):
+                self.unload(dependency_id)
             return True
 
     def unload_all(self) -> None:
