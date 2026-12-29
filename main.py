@@ -498,21 +498,27 @@ class CrtPass:
 
     def __init__(self, api, w, h, glow_program=None, screen_program=None):
         self.api, self.size = api, (w, h)
+        self.frame = self.halo = None
+        self.glow_program = self.screen_program = 0
+        self._own_glow = glow_program is None
+        self._own_screen = screen_program is None
         cell = PIXEL_SIZE * 4
         gw, gh = -int(-w // cell), -int(-h // cell)
         self.span = (gw * cell, gh * cell)
-        self.frame = RenderTarget(api, w, h)
-        self.halo = RenderTarget(api, gw, gh)
-        api['bind_texture'](GL_TEXTURE_2D, self.halo.texture)
-        for pname in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
-            api['tex_parameter'](GL_TEXTURE_2D, pname, GL_LINEAR)
-        api['bind_texture'](GL_TEXTURE_2D, 0)
-        # Переиспользуем программы при resize, если переданы
-        self.glow_program = glow_program or compile_program(api, VERTEX_SHADER_300, crt.GLOW)
-        self.screen_program = screen_program or compile_program(api, VERTEX_SHADER_300, crt.SCREEN)
-        self._own_programs = glow_program is None
-        self._glow_age = 999  # форсировать первый проход
-        self._frame_counter = 0
+        try:
+            self.frame = RenderTarget(api, w, h)
+            self.halo = RenderTarget(api, gw, gh)
+            api['bind_texture'](GL_TEXTURE_2D, self.halo.texture)
+            for pname in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
+                api['tex_parameter'](GL_TEXTURE_2D, pname, GL_LINEAR)
+            api['bind_texture'](GL_TEXTURE_2D, 0)
+            self.glow_program = glow_program or compile_program(api, VERTEX_SHADER_300, crt.GLOW)
+            self.screen_program = screen_program or compile_program(api, VERTEX_SHADER_300, crt.SCREEN)
+            self._glow_age = 999
+            self._frame_counter = 0
+        except BaseException:
+            self.release()
+            raise
 
 
     def present(self, quad, framebuffer=0, force_glow=False):
@@ -550,45 +556,72 @@ class CrtPass:
         api['viewport'](0, 0, w, h)
 
     def release(self, delete_programs=True):
-        self.frame.release()
-        self.halo.release()
-        if delete_programs and self._own_programs:
-            self.api['delete_program'](self.glow_program)
-            self.api['delete_program'](self.screen_program)
+        errors = []
+        for target in (self.halo, self.frame):
+            if target is not None:
+                try:
+                    target.release()
+                except BaseException as exc:
+                    errors.append(exc)
+        if delete_programs:
+            for owned, program in ((self._own_screen, self.screen_program),
+                                   (self._own_glow, self.glow_program)):
+                if owned and program:
+                    try:
+                        self.api['delete_program'](program)
+                    except BaseException as exc:
+                        errors.append(exc)
+        if errors:
+            raise ExceptionGroup('CRT resource cleanup failed', errors)
 
 
 class Background:
     """Фон в логическом разрешении; тонкие линии сохраняются."""
     def __init__(self, api, quad, w, h):
         self.api = api
+        self.target = None
+        self.source = 0
+        program = 0
         (sw, sh, data, tw, th, step, origin_y,
          self.slack) = scene_landscape.load_source(w, h, PIXEL_SIZE)
-
-        source = ctypes.c_uint()
-        api['gen_textures'](1, ctypes.byref(source))
-        api['active_texture'](GL_TEXTURE0)
-        api['bind_texture'](GL_TEXTURE_2D, source.value)
-        for pname in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
-            api['tex_parameter'](GL_TEXTURE_2D, pname, GL_NEAREST)
-        api['tex_image'](GL_TEXTURE_2D, 0, GL_RGB8, sw, sh, 0,
-                         GL_RGB, GL_UNSIGNED_BYTE, data)
-
-        self.target = RenderTarget(api, tw, th)
-        self.texture = self.target.texture
-        program = compile_program(api, VERTEX_SHADER_300, DOWNSCALE_FRAGMENT)
-        self.target.bind()
-        api['bind_texture'](GL_TEXTURE_2D, source.value)
-        set_uniforms(api, program, {
-            'uSource': 0, 'uStep': step, 'uOriginY': origin_y,
-            'uThreshold': scene_landscape.THIN_CONTRAST})
-        quad.draw(program)
-        api['delete_program'](program)
-        api['delete_textures'](1, ctypes.byref(source))
-        api['bind_fbo'](GL_FRAMEBUFFER, 0)
-        api['bind_texture'](GL_TEXTURE_2D, 0)
+        try:
+            source = ctypes.c_uint()
+            api['gen_textures'](1, ctypes.byref(source))
+            self.source = source.value
+            if not self.source:
+                raise RuntimeError('glGenTextures returned 0 for background source')
+            api['active_texture'](GL_TEXTURE0)
+            api['bind_texture'](GL_TEXTURE_2D, self.source)
+            for pname in (GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MAG_FILTER):
+                api['tex_parameter'](GL_TEXTURE_2D, pname, GL_NEAREST)
+            api['tex_image'](GL_TEXTURE_2D, 0, GL_RGB8, sw, sh, 0,
+                             GL_RGB, GL_UNSIGNED_BYTE, data)
+            self.target = RenderTarget(api, tw, th)
+            self.texture = self.target.texture
+            program = compile_program(api, VERTEX_SHADER_300, DOWNSCALE_FRAGMENT)
+            self.target.bind()
+            api['bind_texture'](GL_TEXTURE_2D, self.source)
+            set_uniforms(api, program, {
+                'uSource': 0, 'uStep': step, 'uOriginY': origin_y,
+                'uThreshold': scene_landscape.THIN_CONTRAST})
+            quad.draw(program)
+        except BaseException:
+            if self.target is not None:
+                self.target.release()
+            raise
+        finally:
+            if program:
+                api['delete_program'](program)
+            if self.source:
+                source_id = ctypes.c_uint(self.source)
+                api['delete_textures'](1, ctypes.byref(source_id))
+                self.source = 0
+            api['bind_fbo'](GL_FRAMEBUFFER, 0)
+            api['bind_texture'](GL_TEXTURE_2D, 0)
 
     def release(self):
-        self.target.release()
+        if self.target is not None:
+            self.target.release()
 
 
 def draw_scene(api, quad, scene, programs, uniforms, background, t):
@@ -607,6 +640,7 @@ def main():
     pygame.init()
     pygame.display.set_caption('TrueViolet Core | Pixel-perfect mobile')
 
+    gpu_cleanup = []
     try:
         # --- GLES 3.0 context ---
         pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_ES)
@@ -631,20 +665,32 @@ def main():
         api['disable'](GL_DEPTH_TEST)
         api['pixel_store'](GL_UNPACK_ALIGNMENT, 1)
 
-        programs = (compile_program(api, VERTEX_SHADER_300, LANDSCAPE_FRAGMENT),
-                    compile_program(api, VERTEX_SHADER_300, SCENE_FRAGMENT))
+        programs = []
+        for fragment in (LANDSCAPE_FRAGMENT, SCENE_FRAGMENT):
+            program = compile_program(api, VERTEX_SHADER_300, fragment)
+            programs.append(program)
+            gpu_cleanup.append(lambda p=program: api['delete_program'](p))
+        programs = tuple(programs)
         scene = 0
         post_program = compile_program(api, VERTEX_SHADER_300, POST_FRAGMENT)
+        gpu_cleanup.append(lambda p=post_program: api['delete_program'](p))
         # CRT-программы создаём один раз и переиспользуем при resize
         crt_glow_prog = compile_program(api, VERTEX_SHADER_300, crt.GLOW)
+        gpu_cleanup.append(lambda p=crt_glow_prog: api['delete_program'](p))
         crt_screen_prog = compile_program(api, VERTEX_SHADER_300, crt.SCREEN)
+        gpu_cleanup.append(lambda p=crt_screen_prog: api['delete_program'](p))
         quad = FullscreenQuad(api)
+        gpu_cleanup.append(quad.release)
 
         target, scene_uniforms, post_uniforms = create_resources(api, w, h)
+        gpu_cleanup.append(target.release)
         background = Background(api, quad, w, h)
+        gpu_cleanup.append(background.release)
         grade = bake_grade_lut(api, quad)   # LUT один раз, не трогаем при resize
+        gpu_cleanup.append(grade.release)
         use_grade = SNES_GRADE
         tube = CrtPass(api, w, h, glow_program=crt_glow_prog, screen_program=crt_screen_prog)
+        gpu_cleanup.append(lambda: tube.release(delete_programs=False))
         use_crt = True
         print('Color grade: universal LUT, strength =', color_grade.STRENGTH)
 
@@ -780,18 +826,20 @@ def main():
             runtime.late_phase(dt)
 
         runtime.dispose()
-        target.release()
-        background.release()
-        grade.release()
-        tube.release(delete_programs=False)
-        for program in programs:
-            api['delete_program'](program)
-        api['delete_program'](post_program)
-        api['delete_program'](crt_glow_prog)
-        api['delete_program'](crt_screen_prog)
 
     finally:
+        cleanup_errors = []
+        for cleanup in reversed(gpu_cleanup):
+            try:
+                cleanup()
+            except BaseException as cleanup_error:
+                cleanup_errors.append(cleanup_error)
+        if cleanup_errors:
+            print('GPU cleanup errors:', file=sys.stderr)
+            for cleanup_error in cleanup_errors:
+                print(f'  {cleanup_error!r}', file=sys.stderr)
         pygame.quit()
+
 
 
 if __name__ == '__main__':
