@@ -23,7 +23,10 @@ class DependencyContainer:
         self._owned: dict[int, object] = {}
         self._instance_keys: dict[int, set[object]] = {}
         self._dependencies: dict[int, set[int]] = {}
+        self._declared_dependencies: dict[int, set[int]] = {}
+        self._runtime_dependencies: dict[int, set[int]] = {}
         self._frames: list[list[object]] = []
+        self._suppressed_frames: set[int] = set()
         self._resolving: list[object] = []
         self._children: set[DependencyContainer] = set()
         self._closed = False
@@ -100,8 +103,11 @@ class DependencyContainer:
             captured: list[object] = []
             self._frames.append(captured)
             try:
-                for dependency in dependencies:
-                    self.resolve(dependency)
+                self._suppressed_frames.add(id(captured))
+                try:
+                    declared_instances = [self.resolve(dependency) for dependency in dependencies]
+                finally:
+                    self._suppressed_frames.discard(id(captured))
                 instance = provider()
             except BaseException:
                 self._frames.pop()
@@ -113,6 +119,8 @@ class DependencyContainer:
             if lifetime is Lifetime.SINGLETON:
                 self._instances[key] = instance
             self._track_instance(key, instance)
+            for dependency_instance in declared_instances:
+                self._link_declared_instances(instance, dependency_instance)
             for dependency_instance in captured:
                 self._link_instances(instance, dependency_instance)
             self._capture_dependency(instance)
@@ -151,6 +159,8 @@ class DependencyContainer:
                 self._owned.clear()
                 self._instance_keys.clear()
                 self._dependencies.clear()
+                self._declared_dependencies.clear()
+                self._runtime_dependencies.clear()
                 self._instances.clear()
 
             if dispose and not self._owned and not child_failed:
@@ -180,21 +190,30 @@ class DependencyContainer:
         self._owned[instance_id] = instance
         self._instance_keys.setdefault(instance_id, set()).add(key)
         self._dependencies.setdefault(instance_id, set())
+        self._declared_dependencies.setdefault(instance_id, set())
+        self._runtime_dependencies.setdefault(instance_id, set())
 
     def _capture_dependency(self, instance: object) -> None:
-        if self._frames:
+        if self._frames and id(self._frames[-1]) not in self._suppressed_frames:
             self._frames[-1].append(instance)
 
     def _link_instances(self, owner: object, dependency: object) -> None:
         owner_id, dependency_id = id(owner), id(dependency)
         if owner_id in self._owned and dependency_id in self._owned:
+            self._runtime_dependencies.setdefault(owner_id, set()).add(dependency_id)
+            self._dependencies.setdefault(owner_id, set()).add(dependency_id)
+
+    def _link_declared_instances(self, owner: object, dependency: object) -> None:
+        owner_id, dependency_id = id(owner), id(dependency)
+        if owner_id in self._owned and dependency_id in self._owned:
+            self._declared_dependencies.setdefault(owner_id, set()).add(dependency_id)
             self._dependencies.setdefault(owner_id, set()).add(dependency_id)
 
     def _link_declared_dependencies(self, key: object, instance: object) -> None:
         for dependency_key in self._providers[key][2]:
             dependency = self._instances.get(dependency_key)
             if dependency is not None:
-                self._link_instances(instance, dependency)
+                self._link_declared_instances(instance, dependency)
 
     def _disposal_order(self) -> list[int]:
         self._rebuild_declared_edges()
@@ -221,6 +240,8 @@ class DependencyContainer:
                 continue
             for key in keys:
                 by_key.setdefault(key, []).append(instance_id)
+
+        declared = {instance_id: set() for instance_id in self._owned}
         for instance_id, keys in self._instance_keys.items():
             if instance_id not in self._owned:
                 continue
@@ -229,11 +250,19 @@ class DependencyContainer:
                 if entry is None:
                     continue
                 for dependency_key in entry[2]:
-                    self._dependencies.setdefault(instance_id, set()).update(
-                        by_key.get(dependency_key, ())
-                    )
+                    declared[instance_id].update(by_key.get(dependency_key, ()))
+
+        self._declared_dependencies = declared
+        self._dependencies = {
+            instance_id: (
+                self._runtime_dependencies.get(instance_id, set())
+                | declared[instance_id]
+            )
+            for instance_id in self._owned
+        }
 
     def _has_live_dependents(self, instance_id: int) -> bool:
+        self._rebuild_declared_edges()
         return any(
             instance_id in dependencies and owner_id in self._owned
             for owner_id, dependencies in self._dependencies.items()
@@ -243,8 +272,11 @@ class DependencyContainer:
         self._owned.pop(instance_id, None)
         self._instance_keys.pop(instance_id, None)
         self._dependencies.pop(instance_id, None)
-        for dependencies in self._dependencies.values():
-            dependencies.discard(instance_id)
+        self._declared_dependencies.pop(instance_id, None)
+        self._runtime_dependencies.pop(instance_id, None)
+        for graph in (self._dependencies, self._declared_dependencies, self._runtime_dependencies):
+            for dependencies in graph.values():
+                dependencies.discard(instance_id)
         for key, instance in tuple(self._instances.items()):
             if id(instance) == instance_id:
                 del self._instances[key]
