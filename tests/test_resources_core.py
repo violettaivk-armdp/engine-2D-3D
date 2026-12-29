@@ -249,6 +249,20 @@ class ResourcePipelineTests(unittest.TestCase):
         self.assertEqual(self.manager.ownership_of(dependency_id), (0, 0))
         self.assertTrue(self.manager.unload(dependency_id, force=True))
 
+
+    def test_close_can_be_retried_after_backend_unload_failure(self):
+        asset_id = AssetId("asset", "close-retry")
+        self.manager.register(ResourceDefinition(
+            asset_id, "base.txt", "controlled",
+            metadata={"fail_unload_once": True}))
+        handle = self.manager.load(asset_id)
+        with self.assertRaises(ExceptionGroup):
+            self.manager.close()
+        self.assertTrue(handle.is_valid)
+        self.assertTrue(self.manager.unload(asset_id, force=True))
+        self.assertEqual(self.manager.state_of(asset_id), ResourceState.UNLOADED)
+        self.manager.close()
+
     def test_manifest_validator_detects_missing_files_and_dependencies(self):
         entry = AssetEntry(
             AssetId("asset", "broken"), "absent.txt", "unsupported",

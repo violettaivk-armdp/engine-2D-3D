@@ -188,10 +188,8 @@ class ResourceManager:
         with self._lock:
             if self._closed:
                 return
-            try:
-                self.unload_all()
-            finally:
-                self._closed = True
+            self.unload_all()
+            self._closed = True
 
     def object_id_of(self, asset_id: AssetId, generation: int) -> ResourceObjectId:
         with self._lock:
