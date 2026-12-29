@@ -581,6 +581,47 @@ class CoreContractsTests(unittest.TestCase):
         container.close()
         self.assertCountEqual(calls, ["owner", "declared", "dynamic", "replacement"])
 
+    def test_dependency_container_dynamic_singleton_transient_singleton_chain(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        singleton = Service("singleton")
+        container.register_instance("singleton", singleton, owned=True)
+
+        def create_transient():
+            container.resolve("singleton")
+            return Service("transient")
+
+        container.register("transient", create_transient, lifetime="transient")
+
+        def create_owner():
+            container.resolve("transient")
+            return Service("owner")
+
+        container.register("owner", create_owner)
+        owner = container.resolve("owner")
+        self.assertIs(container.resolve("owner"), owner)
+
+        transient = next(
+            instance for instance in container._owned.values()
+            if instance.label == "transient"
+        )
+        self.assertEqual(
+            container._dependencies[id(owner)], {id(transient)}
+        )
+        self.assertEqual(
+            container._dependencies[id(transient)], {id(singleton)}
+        )
+        container.close()
+        self.assertEqual(calls, ["owner", "transient", "singleton"])
+
     def test_dependency_container_transient_owners_keep_their_own_dependency_instances(self):
         calls = []
 
