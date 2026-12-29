@@ -60,7 +60,7 @@ class Lifecycle:
 
         try:
             if self._dispose_resume_state is LifecycleState.STARTED:
-                self.stop()
+                self.on_stop()
                 self._dispose_resume_state = LifecycleState.STOPPED
             self.on_dispose()
         except BaseException as error:
