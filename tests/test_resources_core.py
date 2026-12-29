@@ -305,6 +305,20 @@ class ResourcePipelineTests(unittest.TestCase):
         self.assertEqual(self.manager.registry.get(second).dependencies, ())
         self.assertEqual(self.manager.registry.get(first).dependencies, (second,))
 
+    def test_manifest_registration_rejects_dependency_cycle_atomically(self):
+        first = AssetId("asset", "manifest-first")
+        second = AssetId("asset", "manifest-second")
+        manifest = AssetManifest(assets=[
+            AssetEntry(first, "base.txt", "text", (second,)),
+            AssetEntry(second, "derived.txt", "text", (first,)),
+        ])
+
+        with self.assertRaisesRegex(ValueError, "Resource dependency cycle"):
+            self.manager.register_manifest(manifest)
+
+        self.assertFalse(self.manager.registry.contains(first))
+        self.assertFalse(self.manager.registry.contains(second))
+
     def test_single_registration_accepts_existing_dependencies(self):
         dependency_id = AssetId("asset", "dependency")
         parent_id = AssetId("asset", "parent")
