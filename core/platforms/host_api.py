@@ -8,6 +8,7 @@ and are selected by ``create_application_host()``.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal, Protocol, runtime_checkable
 
@@ -101,6 +102,10 @@ class FrameInput:
     graphics_suspend: bool = False
     # True on the frame the app returned to foreground (context restored / recreated).
     graphics_restore: bool = False
+
+    def __post_init__(self) -> None:
+        # Keep each frame independent from the host's mutable pointer state.
+        object.__setattr__(self, "fingers", MappingProxyType(dict(self.fingers)))
 
 
 @runtime_checkable
