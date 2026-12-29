@@ -282,9 +282,9 @@ class ResourceManager:
                 raise RuntimeError(
                     f"Cannot replace resource used by loaded dependents: {definition.asset_id}")
 
-    @staticmethod
-    def _validate_manifest_graph(definitions: tuple[ResourceDefinition, ...]) -> None:
-        graph = {item.asset_id: item.dependencies for item in definitions}
+    def _validate_manifest_graph(self, definitions: tuple[ResourceDefinition, ...]) -> None:
+        graph = {item.asset_id: item.dependencies for item in self.registry}
+        graph.update({item.asset_id: item.dependencies for item in definitions})
         visiting: set[AssetId] = set()
         visited: set[AssetId] = set()
 
