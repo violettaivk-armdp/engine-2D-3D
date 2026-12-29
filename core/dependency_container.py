@@ -21,7 +21,7 @@ class DependencyContainer:
         self._providers: dict[object, tuple[Callable, Lifetime, tuple[object, ...]]] = {}
         self._instances: dict[object, object] = {}
         self._owned: dict[int, object] = {}
-        self._instance_keys: dict[int, object] = {}
+        self._instance_keys: dict[int, set[object]] = {}
         self._dependencies: dict[int, set[int]] = {}
         self._frames: list[list[object]] = []
         self._resolving: list[object] = []
@@ -178,7 +178,7 @@ class DependencyContainer:
     def _track_instance(self, key: object, instance: object) -> None:
         instance_id = id(instance)
         self._owned[instance_id] = instance
-        self._instance_keys[instance_id] = key
+        self._instance_keys.setdefault(instance_id, set()).add(key)
         self._dependencies.setdefault(instance_id, set())
 
     def _capture_dependency(self, instance: object) -> None:
@@ -216,17 +216,22 @@ class DependencyContainer:
 
     def _rebuild_declared_edges(self) -> None:
         by_key: dict[object, list[int]] = {}
-        for instance_id, key in self._instance_keys.items():
-            if instance_id in self._owned:
-                by_key.setdefault(key, []).append(instance_id)
-        for instance_id, key in self._instance_keys.items():
-            entry = self._providers.get(key)
-            if instance_id not in self._owned or entry is None:
+        for instance_id, keys in self._instance_keys.items():
+            if instance_id not in self._owned:
                 continue
-            for dependency_key in entry[2]:
-                self._dependencies.setdefault(instance_id, set()).update(
-                    by_key.get(dependency_key, ())
-                )
+            for key in keys:
+                by_key.setdefault(key, []).append(instance_id)
+        for instance_id, keys in self._instance_keys.items():
+            if instance_id not in self._owned:
+                continue
+            for key in keys:
+                entry = self._providers.get(key)
+                if entry is None:
+                    continue
+                for dependency_key in entry[2]:
+                    self._dependencies.setdefault(instance_id, set()).update(
+                        by_key.get(dependency_key, ())
+                    )
 
     def _has_live_dependents(self, instance_id: int) -> bool:
         return any(
@@ -249,6 +254,12 @@ class DependencyContainer:
         if instance is None:
             return
         instance_id = id(instance)
+        aliases = self._instance_keys.get(instance_id, set())
+        remaining_aliases = aliases - {key}
+        if remaining_aliases:
+            aliases.discard(key)
+            self._instances.pop(key, None)
+            return
         if self._has_live_dependents(instance_id):
             raise RuntimeError(f"Cannot replace {key!r}: owned dependents are still alive")
         self._dispose_instance(instance)
