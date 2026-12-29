@@ -71,12 +71,15 @@ class ResourceManager:
             if value is None:
                 raise RuntimeError(f"Loader returned None for {resource_id}")
         except Exception as exc:
-            for dependency_id in reversed(acquired_dependencies):
-                self.unload(dependency_id)
             record.state = ResourceState.FAILED
             record.error = exc
             record.value = None
             record.references = 0
+            for dependency_id in reversed(acquired_dependencies):
+                try:
+                    self.unload(dependency_id)
+                except Exception:
+                    pass
             raise
 
         record.value = value
