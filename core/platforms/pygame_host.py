@@ -1,6 +1,6 @@
 """Pygame/SDL ApplicationHost backend for Windows (OpenGL 3.3) and Android (ES 3.0).
 
-This is the only module that imports Pygame and PyOpenGL for the host layer.
+This module owns SDL window/input integration and optionally loads PyOpenGL.
 Game projects must not import Pygame for windowing or input when they use
 ``create_application_host()``.
 """
@@ -338,6 +338,7 @@ class PygameApplicationHost:
         self._gl = None
         self._screen = None
         self._viewport = None
+        self._touch_display = None
 
     def physical_to_logical(self, x: float, y: float) -> tuple[float, float]:
         scale = self._display.scale
