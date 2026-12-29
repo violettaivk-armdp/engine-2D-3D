@@ -728,7 +728,7 @@ def create_resource_manager(api, width, height):
     lut_id = define('shader-grade-lut', lambda: _managed_program(api, VERTEX_SHADER_300, LUT_FRAGMENT))
     downscale_id = define('shader-background-downscale', lambda: _managed_program(api, VERTEX_SHADER_300, DOWNSCALE_FRAGMENT))
     target_id = define('scene-target', lambda: RenderTarget(api, width, height))
-    background_id = define('landscape-background', lambda: Background(api, manager.get(quad_id).value, width, height, manager.get(downscale_id).value.value), (quad_id, downscale_id))
+    background_id = define('landscape-background', lambda: Background(api, manager.get(quad_id).value, width, height, manager.get(downscale_id).value), (quad_id, downscale_id))
     grade_id = define('grade-lut', lambda: bake_grade_lut(api, manager.get(quad_id).value, manager.get(lut_id).value), (quad_id, lut_id))
     crt_id = define('crt-pipeline', lambda: CrtPass(api, width, height, glow_program=manager.get(glow_id).value, screen_program=manager.get(crt_screen_id).value), (glow_id, crt_screen_id))
 
