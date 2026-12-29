@@ -94,4 +94,4 @@ class EngineRuntime(Lifecycle):
             except BaseException as error:
                 errors.append(error)
         if errors:
-            raise ExceptionGroup("EngineRuntime cleanup failed", errors)
+            raise BaseExceptionGroup("EngineRuntime cleanup failed", errors)
