@@ -17,13 +17,16 @@ class System(Lifecycle, Generic[WorldT]):
                  priority: int = 0, before: Iterable[str] = (),
                  after: Iterable[str] = (), enabled: bool = True):
         super().__init__()
-        self._name = name or type(self).__name__
-        if not self._name or not self._name.strip():
-            raise ValueError("System name must not be empty")
+        if name is not None and (not isinstance(name, str) or not name.strip()):
+            raise ValueError("System name must be a non-empty string")
+        self._name = type(self).__name__ if name is None else name
         self.phase = Phase(phase)
         self.priority = int(priority)
         self.before = self._normalize_names(before, "before")
         self.after = self._normalize_names(after, "after")
+        overlap = set(self.before) & set(self.after)
+        if overlap:
+            raise ValueError(f"Systems cannot be both before and after: {sorted(overlap)}")
         self.enabled = bool(enabled)
 
     @staticmethod
