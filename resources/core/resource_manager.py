@@ -1,0 +1,144 @@
+"""Central resource ownership, loading, handles and deterministic unloading."""
+
+from pathlib import Path
+from threading import RLock
+from typing import Any
+
+from .asset_manifest import AssetManifest
+from .asset_resolver import AssetResolver
+from .resource import ResourceRecord, ResourceState
+from .resource_handle import ResourceHandle
+from .resource_id import ResourceId
+from .resource_loader import LoaderRegistry
+from .resource_registry import ResourceDefinition, ResourceRegistry
+
+
+class ResourceManager:
+    def __init__(self, resolver: AssetResolver, *,
+                 registry: ResourceRegistry | None = None,
+                 loaders: LoaderRegistry | None = None):
+        self.resolver = resolver
+        self.registry = registry or ResourceRegistry()
+        self.loaders = loaders or LoaderRegistry()
+        self._records: dict[ResourceId, ResourceRecord] = {}
+        self._lock = RLock()
+        self._closed = False
+
+    def register(self, definition: ResourceDefinition, *, replace: bool = False) -> None:
+        with self._lock:
+            self._ensure_open()
+            if definition.resource_id in self._records and not replace:
+                raise ValueError(f"Resource already managed: {definition.resource_id}")
+            if replace and definition.resource_id in self._records:
+                self.unload(definition.resource_id, force=True)
+            self.registry.register(definition, replace=replace)
+
+    def register_manifest(self, manifest: AssetManifest, *, replace: bool = False) -> None:
+        for entry in manifest.assets:
+            self.register(ResourceDefinition(entry.resource_id, entry.source,
+                                             entry.resource_type, dict(entry.metadata)),
+                          replace=replace)
+
+    def load(self, resource_id: ResourceId) -> ResourceHandle:
+        with self._lock:
+            self._ensure_open()
+            definition = self.registry.get(resource_id)
+            record = self._records.get(resource_id)
+            if record is not None and record.state is ResourceState.LOADED:
+                record.references += 1
+                return ResourceHandle(self, resource_id, record.generation)
+
+            loader = self.loaders.get(definition.resource_type)
+            record = record or ResourceRecord(resource_id, definition.source,
+                                               definition.resource_type)
+            record.state = ResourceState.LOADING
+            record.error = None
+            self._records[resource_id] = record
+            try:
+                source = self.resolver.resolve(definition.source)
+                value = loader.load(source, definition.metadata)
+                if value is None:
+                    raise RuntimeError(f"Loader returned None for {resource_id}")
+            except Exception as exc:
+                record.state = ResourceState.FAILED
+                record.error = exc
+                record.value = None
+                raise
+            record.value = value
+            record.state = ResourceState.LOADED
+            record.references = 1
+            record.generation += 1
+            return ResourceHandle(self, resource_id, record.generation)
+
+    def acquire(self, resource_id: ResourceId) -> ResourceHandle:
+        return self.load(resource_id)
+
+    def get(self, resource_id: ResourceId) -> Any:
+        with self._lock:
+            record = self._records.get(resource_id)
+            if record is None or record.state is not ResourceState.LOADED:
+                raise KeyError(f"Resource is not loaded: {resource_id}")
+            return record.value
+
+    def unload(self, resource_id: ResourceId, *, force: bool = False) -> bool:
+        with self._lock:
+            record = self._records.get(resource_id)
+            if record is None or record.state is not ResourceState.LOADED:
+                return False
+            if record.references and not force:
+                record.references -= 1
+                if record.references:
+                    return False
+            value = record.value
+            try:
+                unload = getattr(value, "unload", None)
+                if callable(unload):
+                    unload()
+                else:
+                    close = getattr(value, "close", None)
+                    if callable(close):
+                        close()
+            finally:
+                record.value = None
+                record.state = ResourceState.UNLOADED
+                record.references = 0
+                record.generation += 1
+            return True
+
+    def unload_all(self) -> None:
+        with self._lock:
+            for resource_id in tuple(self._records):
+                self.unload(resource_id, force=True)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self.unload_all()
+            self._closed = True
+
+    def state_of(self, resource_id: ResourceId) -> ResourceState | None:
+        record = self._records.get(resource_id)
+        return record.state if record else None
+
+    def _is_handle_valid(self, resource_id: ResourceId, generation: int) -> bool:
+        record = self._records.get(resource_id)
+        return bool(record and record.state is ResourceState.LOADED
+                    and record.generation == generation)
+
+    def _resolve_handle(self, resource_id: ResourceId, generation: int) -> Any:
+        with self._lock:
+            if not self._is_handle_valid(resource_id, generation):
+                raise RuntimeError(f"Stale resource handle: {resource_id}")
+            return self._records[resource_id].value
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("ResourceManager is closed")
+
+    def __enter__(self):
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
