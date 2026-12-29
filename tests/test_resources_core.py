@@ -7,7 +7,7 @@ from pathlib import Path
 from resources.core import (
     AssetEntry, AssetManifest, AssetResolver, AssetValidator,
     LoaderRegistry, ResourceDefinition, AssetId, ResourceManager,
-    ResourceState,
+    ResourceState, ResourceRegistry,
 )
 
 
@@ -54,6 +54,16 @@ class ResourcePipelineTests(unittest.TestCase):
     def tearDown(self):
         self.manager.close()
         self.temp.cleanup()
+
+    def test_manager_preserves_injected_empty_registries(self):
+        registry = ResourceRegistry()
+        loaders = LoaderRegistry()
+        manager = ResourceManager(self.resolver, registry=registry, loaders=loaders)
+        try:
+            self.assertIs(manager.registry, registry)
+            self.assertIs(manager.loaders, loaders)
+        finally:
+            manager.close()
 
     def test_asset_id_round_trip_and_manifest_serialization(self):
         asset_id = AssetId("scene", "background")
