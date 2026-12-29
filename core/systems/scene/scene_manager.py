@@ -68,7 +68,14 @@ class SceneManager:
 
         old = self._active
         if old is not None:
-            old.stop()
+            try:
+                old.stop()
+            except BaseException:
+                try:
+                    candidate.stop()
+                finally:
+                    candidate.dispose()
+                raise
         self._active = candidate
         if old is not None:
             old.dispose()
