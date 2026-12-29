@@ -145,7 +145,7 @@ class DependencyContainer:
             else:
                 self._providers.clear()
             if errors:
-                raise ExceptionGroup("DependencyContainer cleanup failed", errors)
+                raise BaseExceptionGroup("DependencyContainer cleanup failed", errors)
 
     def close(self) -> None:
         if self._closed:
