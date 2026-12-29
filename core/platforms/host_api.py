@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Callable, Literal, Protocol, runtime_checkable
 
 from core.platforms import PlatformProfile, detect_platform
 from core.input import InputSnapshot
@@ -191,7 +191,7 @@ def compute_cover_display(
     )
 
 
-ApplicationHostFactory = Any
+ApplicationHostFactory = Callable[..., ApplicationHost]
 _application_host_adapters: dict[str, ApplicationHostFactory] = {}
 
 
