@@ -48,6 +48,7 @@ class EngineRuntime(Lifecycle):
             if fixed_delta is not None else None
         )
         self._last_fixed_steps = 0
+        self._diagnostic_started_ns: int | None = None
 
     @property
     def frame(self) -> int:
@@ -127,7 +128,7 @@ class EngineRuntime(Lifecycle):
             raise RuntimeError("EngineRuntime must be started before advancing")
         step = TimeStep.variable(delta)
         self._frame += 1
-        frame_started = perf_counter_ns()
+        self._diagnostic_started_ns = perf_counter_ns()
         if self.diagnostics is not None:
             self.diagnostics.begin_frame(self._frame, step.seconds)
         if self.scene_manager is not None:
@@ -142,11 +143,11 @@ class EngineRuntime(Lifecycle):
                 self._run_phase(Phase.FIXED_UPDATE, self._fixed_accumulator.step)
         self._run_phase(Phase.UPDATE, step.seconds)
         self._run_phase(Phase.POST_UPDATE, step.seconds)
+        task_started = perf_counter_ns()
         self.tasks.update(step.seconds)
         if self.diagnostics is not None:
-            elapsed = perf_counter_ns() - frame_started
+            self.diagnostics.phase("tasks", perf_counter_ns() - task_started)
             self.diagnostics.metric("fixed_steps", self._last_fixed_steps)
-            self.diagnostics.end_frame(elapsed, elapsed)
         return step
 
     def render_phase(self, delta: float = 0.0) -> None:
@@ -158,6 +159,10 @@ class EngineRuntime(Lifecycle):
         if self.state is not LifecycleState.STARTED:
             raise RuntimeError("EngineRuntime must be started before late phase")
         self._run_phase(Phase.LATE, delta)
+        if self.diagnostics is not None and self._diagnostic_started_ns is not None:
+            elapsed = perf_counter_ns() - self._diagnostic_started_ns
+            self.diagnostics.end_frame(elapsed, elapsed)
+        self._diagnostic_started_ns = None
 
     def on_initialize(self) -> None:
         self._last_time = self.clock.now()
