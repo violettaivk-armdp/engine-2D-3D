@@ -23,6 +23,7 @@ from .event_queue import EventQueue
 from .lifecycle import Lifecycle, LifecycleState
 from .dependency_container import DependencyContainer, Lifetime
 from .runtime import EngineRuntime
+from .systems import System, SystemRegistry, SystemSchedule
 
 __all__ = [
     "T", "EventHandler", "SupportsUpdate", "ClockProtocol", "Disposable",
@@ -39,4 +40,5 @@ __all__ = [
     "delay", "join", "race", "Event",
     "EventHub", "Subscription", "EventQueue", "Lifecycle",
     "LifecycleState", "DependencyContainer", "Lifetime", "EngineRuntime",
+    "System", "SystemRegistry", "SystemSchedule",
 ]
