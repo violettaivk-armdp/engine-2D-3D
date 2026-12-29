@@ -37,6 +37,19 @@ class SystemContractsTests(unittest.TestCase):
         self.assertEqual(SystemSchedule(registry).run(Phase.UPDATE, object(), 0.1), 0)
         self.assertEqual(calls, [])
 
+    def test_registry_registers_interdependent_systems_atomically(self):
+        calls = []
+        registry = SystemRegistry()
+        registry.register_many((
+            RecordingSystem("movement", calls, after=("input",)),
+            RecordingSystem("input", calls),
+        ))
+        schedule = SystemSchedule(registry)
+        self.assertEqual(
+            [system.name for system in schedule.systems_for(Phase.UPDATE)],
+            ["input", "movement"],
+        )
+
     def test_registry_rejects_duplicate_names(self):
         registry = SystemRegistry()
         registry.register(RecordingSystem("render", []))
