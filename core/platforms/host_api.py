@@ -90,7 +90,6 @@ class FrameInput:
 
     snapshot: InputSnapshot
     display: DisplayState
-    key_pulses: frozenset[str] = frozenset()
     mouse_x: float = 0.0
     mouse_y: float = 0.0
     pointers: tuple[PointerSample, ...] = ()
@@ -105,6 +104,7 @@ class FrameInput:
     graphics_suspend: bool = False
     # True on the frame the app returned to foreground (context restored / recreated).
     graphics_restore: bool = False
+    key_pulses: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         # Keep each frame independent from the host's mutable pointer state.
@@ -143,7 +143,7 @@ class ApplicationHost(Protocol):
         ...
 
     def gl(self) -> Any:
-        """Bound PyOpenGL module matching the active context (GL or GLES3)."""
+        """Backend graphics API handle matching the active context."""
         ...
 
     def present(self) -> None:
