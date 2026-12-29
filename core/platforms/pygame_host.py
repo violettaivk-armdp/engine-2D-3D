@@ -105,7 +105,7 @@ class PygameApplicationHost:
 
         # PyOpenGL calls glGetError after EVERY GL call by default, which stalls the
         # driver hundreds of times per frame (very costly on mobile GPUs). Must be
-        # set before OpenGL.GL is imported. TRUEVIOLET_GL_CHECK=1 turns it back on.
+        # set before the selected GL/GLES module is imported. TRUEVIOLET_GL_CHECK=1 turns it back on.
         if os.environ.get("TRUEVIOLET_GL_CHECK") != "1":
             OpenGL.ERROR_CHECKING = False
         import pygame
