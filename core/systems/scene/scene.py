@@ -37,8 +37,8 @@ class Scene(Lifecycle, Generic[WorldT]):
         self.on_world_initialize()
 
     def on_start(self) -> None:
-        self._was_activated = True
         self.on_activate()
+        self._was_activated = True
 
     def on_stop(self) -> None:
         self.on_pause()
