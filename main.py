@@ -892,6 +892,33 @@ def main():
             last_time = now
 
             frame_input = host.poll()
+            if frame_input.graphics_suspend and resource_manager is not None:
+                resource_manager.close()
+                resource_manager = None
+                resource_handles.clear()
+
+            if frame_input.suspended:
+                continue
+
+            if frame_input.graphics_restore:
+                api = host.gl()
+                api['disable'](GL_DEPTH_TEST)
+                api['pixel_store'](GL_UNPACK_ALIGNMENT, 1)
+                w, h = frame_input.display.physical_size
+                resource_manager, resource_handles, resource_ids = create_resource_manager(api, w, h)
+                programs = (resource_handles[resource_ids['landscape']].value.value,
+                            resource_handles[resource_ids['planet']].value.value)
+                post_program = resource_handles[resource_ids['post']].value.value
+                crt_glow_prog = resource_handles[resource_ids['crt']].value.value.glow_program
+                crt_screen_prog = resource_handles[resource_ids['crt']].value.value.screen_program
+                quad = resource_handles[resource_ids['quad']].value.value
+                target = resource_handles[resource_ids['target']].value.value
+                background = resource_handles[resource_ids['background']].value.value
+                grade = resource_handles[resource_ids['grade']].value.value
+                tube = resource_handles[resource_ids['crt']].value.value
+                scene_uniforms['uResolution'] = (float(w), float(h))
+                post_uniforms['uResolution'] = (float(w), float(h))
+
             if frame_input.quit_requested:
                 runtime.post('app.quit')
             actions = {
@@ -918,7 +945,7 @@ def main():
                 else:
                     runtime.post('app.scene.toggle')
 
-            if frame_input.resized:
+            if frame_input.resized and not frame_input.graphics_restore:
                 w, h = frame_input.display.physical_size
                 if w > 0 and h > 0:
                     for key in ('crt', 'background', 'target'):
