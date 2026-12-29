@@ -22,8 +22,10 @@ class Resource(Protocol):
 
 
 class ResourceRecord:
-    __slots__ = ("asset_id", "object_id", "source", "resource_type", "state", "value",
-                 "error", "references", "generation")
+    __slots__ = (
+        "asset_id", "object_id", "source", "resource_type", "state", "value",
+        "error", "external_references", "dependency_references", "generation",
+    )
 
     def __init__(self, asset_id, source, resource_type):
         self.asset_id = asset_id
@@ -33,5 +35,10 @@ class ResourceRecord:
         self.state = ResourceState.REGISTERED
         self.value: Any = None
         self.error: Exception | None = None
-        self.references = 0
+        self.external_references = 0
+        self.dependency_references = 0
         self.generation = 0
+
+    @property
+    def references(self) -> int:
+        return self.external_references + self.dependency_references

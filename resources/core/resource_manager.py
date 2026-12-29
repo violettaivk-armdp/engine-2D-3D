@@ -23,42 +23,57 @@ class ResourceManager:
         self.loaders = loaders or LoaderRegistry()
         self._records: dict[AssetId, ResourceRecord] = {}
         self._dependencies: dict[AssetId, tuple[AssetId, ...]] = {}
+        self._dependents: dict[AssetId, set[AssetId]] = {}
         self._lock = RLock()
         self._closed = False
 
     def register(self, definition: ResourceDefinition, *, replace: bool = False) -> None:
         with self._lock:
             self._ensure_open()
-            if definition.asset_id in self._records and not replace:
-                raise ValueError(f"Resource already managed: {definition.asset_id}")
-            if replace and definition.asset_id in self._records:
-                self.unload(definition.asset_id, force=True)
+            self._validate_replacement(definition, replace)
             self.registry.register(definition, replace=replace)
 
     def register_manifest(self, manifest: AssetManifest, *, replace: bool = False) -> None:
-        for entry in manifest.assets:
-            self.register(ResourceDefinition(
-                entry.asset_id, entry.source, entry.resource_type,
-                dict(entry.metadata), tuple(entry.dependencies)), replace=replace)
+        with self._lock:
+            self._ensure_open()
+            manifest.validate_unique()
+            definitions = tuple(
+                ResourceDefinition(
+                    entry.asset_id, entry.source, entry.resource_type,
+                    dict(entry.metadata), tuple(entry.dependencies))
+                for entry in manifest.assets
+            )
+            batch_ids = {item.asset_id for item in definitions}
+            for definition in definitions:
+                self._validate_replacement(definition, replace)
+                for dependency_id in definition.dependencies:
+                    if dependency_id not in batch_ids and not self.registry.contains(dependency_id):
+                        raise KeyError(
+                            f"Unknown dependency {dependency_id} for {definition.asset_id}")
+
+            self._validate_manifest_graph(definitions)
+            self.registry.register_many(definitions, replace=replace)
 
     def load(self, asset_id: AssetId) -> ResourceHandle:
         with self._lock:
             self._ensure_open()
-            return self._load(asset_id)
+            return self._load(asset_id, lease="external")
 
-    def _load(self, asset_id: AssetId) -> ResourceHandle:
+    def _load(self, asset_id: AssetId, *, lease: str) -> ResourceHandle | None:
         definition = self.registry.get(asset_id)
         record = self._records.get(asset_id)
-        if record is not None:
-            if record.state is ResourceState.LOADED:
-                record.references += 1
+        if record is not None and record.state is ResourceState.LOADED:
+            if lease == "external":
+                record.external_references += 1
                 return ResourceHandle(self, asset_id, record.generation)
-            if record.state is ResourceState.LOADING:
-                raise RuntimeError(f"Cyclic resource dependency detected at {asset_id}")
+            record.dependency_references += 1
+            return None
+        if record is not None and record.state is ResourceState.LOADING:
+            raise RuntimeError(f"Cyclic resource dependency detected at {asset_id}")
 
         loader = self.loaders.get(definition.resource_type)
         record = record or ResourceRecord(asset_id, definition.source,
-                                           definition.resource_type)
+                                          definition.resource_type)
         record.state = ResourceState.LOADING
         record.error = None
         self._records[asset_id] = record
@@ -66,7 +81,7 @@ class ResourceManager:
         acquired_dependencies: list[AssetId] = []
         try:
             for dependency_id in definition.dependencies:
-                self._load(dependency_id)
+                self._load(dependency_id, lease="dependency")
                 acquired_dependencies.append(dependency_id)
             source = self.resolver.resolve(definition.source)
             value = loader.load(source, definition.metadata)
@@ -76,21 +91,26 @@ class ResourceManager:
             record.state = ResourceState.FAILED
             record.error = exc
             record.value = None
-            record.references = 0
+            record.object_id = None
+            record.external_references = 0
+            record.dependency_references = 0
             for dependency_id in reversed(acquired_dependencies):
-                try:
-                    self.unload(dependency_id)
-                except Exception:
-                    pass
+                self._release_dependency(dependency_id)
             raise
 
         record.value = value
         record.object_id = ResourceObjectId.new(definition.resource_type)
         record.state = ResourceState.LOADED
-        record.references = 1
+        record.external_references = 1 if lease == "external" else 0
+        record.dependency_references = 1 if lease == "dependency" else 0
         record.generation += 1
-        self._dependencies[asset_id] = tuple(acquired_dependencies)
-        return ResourceHandle(self, asset_id, record.generation)
+        dependencies = tuple(acquired_dependencies)
+        self._dependencies[asset_id] = dependencies
+        for dependency_id in dependencies:
+            self._dependents.setdefault(dependency_id, set()).add(asset_id)
+        if lease == "external":
+            return ResourceHandle(self, asset_id, record.generation)
+        return None
 
     def acquire(self, asset_id: AssetId) -> ResourceHandle:
         return self.load(asset_id)
@@ -103,69 +123,51 @@ class ResourceManager:
             return record.value
 
     def release_handle(self, asset_id: AssetId, generation: int) -> bool:
-        """Release only the lease owned by this exact handle generation."""
         with self._lock:
             if not self._is_handle_valid(asset_id, generation):
                 return False
-
             record = self._records[asset_id]
-            if record.references <= 0:
+            if record.external_references <= 0:
                 return False
-
-            record.references -= 1
-            if record.references:
-                return False
-
-            return self.unload(asset_id, force=True)
+            record.external_references -= 1
+            return self._unload_if_unowned(asset_id)
 
     def unload(self, asset_id: AssetId, *, force: bool = False) -> bool:
+        """Unload administratively; force invalidates external leases, never dependents."""
         with self._lock:
             record = self._records.get(asset_id)
             if record is None or record.state is not ResourceState.LOADED:
                 return False
-            if record.references and not force:
-                record.references -= 1
-                if record.references:
-                    return False
-
-            dependencies = self._dependencies.pop(asset_id, ())
-            value = record.value
-            failure = None
-            try:
-                unload = getattr(value, "unload", None)
-                if callable(unload):
-                    unload()
-                else:
-                    close = getattr(value, "close", None)
-                    if callable(close):
-                        close()
-            except Exception as exc:
-                failure = exc
-            finally:
-                record.value = None
-                record.object_id = None
-                record.state = ResourceState.UNLOADED
-                record.references = 0
-                record.generation += 1
-                for dependency_id in reversed(dependencies):
-                    try:
-                        self.unload(dependency_id)
-                    except Exception as exc:
-                        if failure is None:
-                            failure = exc
-            if failure is not None:
-                raise failure
-            return True
+            if self._dependents.get(asset_id):
+                return False
+            if force:
+                record.external_references = 0
+            elif record.external_references or record.dependency_references:
+                return False
+            return self._unload_record(asset_id)
 
     def unload_all(self) -> None:
         with self._lock:
             failure = None
-            for asset_id in tuple(self._records):
-                try:
-                    self.unload(asset_id, force=True)
-                except Exception as exc:
-                    if failure is None:
-                        failure = exc
+            while True:
+                loaded = {
+                    asset_id for asset_id, record in self._records.items()
+                    if record.state is ResourceState.LOADED
+                }
+                if not loaded:
+                    break
+                leaves = [
+                    asset_id for asset_id in loaded
+                    if not (self._dependents.get(asset_id, set()) & loaded)
+                ]
+                if not leaves:
+                    failure = failure or RuntimeError("Loaded dependency graph contains a cycle")
+                    break
+                for asset_id in leaves:
+                    try:
+                        self.unload(asset_id, force=True)
+                    except Exception as exc:
+                        failure = failure or exc
             if failure is not None:
                 raise failure
 
@@ -180,7 +182,6 @@ class ResourceManager:
 
     def object_id_of(self, asset_id: AssetId, generation: int) -> ResourceObjectId:
         with self._lock:
-            record = self._records.get(asset_id)
             if not self._is_handle_valid(asset_id, generation):
                 raise RuntimeError(f"Stale resource handle: {asset_id}")
             object_id = self._records[asset_id].object_id
@@ -192,6 +193,115 @@ class ResourceManager:
         with self._lock:
             record = self._records.get(asset_id)
             return record.state if record else None
+
+    def ownership_of(self, asset_id: AssetId) -> tuple[int, int]:
+        with self._lock:
+            record = self._records.get(asset_id)
+            if record is None:
+                return 0, 0
+            return record.external_references, record.dependency_references
+
+    def dependencies_of(self, asset_id: AssetId) -> tuple[AssetId, ...]:
+        with self._lock:
+            return self._dependencies.get(asset_id, ())
+
+    def dependents_of(self, asset_id: AssetId) -> tuple[AssetId, ...]:
+        with self._lock:
+            return tuple(sorted(self._dependents.get(asset_id, ()), key=str))
+
+    def _release_dependency(self, asset_id: AssetId) -> bool:
+        record = self._records.get(asset_id)
+        if record is None or record.state is not ResourceState.LOADED:
+            return False
+        if record.dependency_references <= 0:
+            return False
+        record.dependency_references -= 1
+        return self._unload_if_unowned(asset_id)
+
+    def _unload_if_unowned(self, asset_id: AssetId) -> bool:
+        record = self._records.get(asset_id)
+        if record is None or record.state is not ResourceState.LOADED:
+            return False
+        if record.external_references or record.dependency_references:
+            return False
+        if self._dependents.get(asset_id):
+            return False
+        return self._unload_record(asset_id)
+
+    def _unload_record(self, asset_id: AssetId) -> bool:
+        record = self._records.get(asset_id)
+        if record is None or record.state is not ResourceState.LOADED:
+            return False
+        dependencies = self._dependencies.pop(asset_id, ())
+        value = record.value
+        failure = None
+        try:
+            unload = getattr(value, "unload", None)
+            if callable(unload):
+                unload()
+            else:
+                close = getattr(value, "close", None)
+                if callable(close):
+                    close()
+        except Exception as exc:
+            failure = exc
+        finally:
+            record.value = None
+            record.object_id = None
+            record.state = ResourceState.UNLOADED
+            record.external_references = 0
+            record.dependency_references = 0
+            record.generation += 1
+            for dependency_id in reversed(dependencies):
+                owners = self._dependents.get(dependency_id)
+                if owners is not None:
+                    owners.discard(asset_id)
+                    if not owners:
+                        self._dependents.pop(dependency_id, None)
+                try:
+                    self._release_dependency(dependency_id)
+                except Exception as exc:
+                    failure = failure or exc
+        if failure is not None:
+            raise failure
+        return True
+
+    def _validate_replacement(self, definition: ResourceDefinition,
+                              replace: bool) -> None:
+        if not isinstance(definition, ResourceDefinition):
+            raise TypeError("definition must be a ResourceDefinition")
+        exists = self.registry.contains(definition.asset_id)
+        if exists and not replace:
+            raise ValueError(f"Resource already managed: {definition.asset_id}")
+        if replace:
+            record = self._records.get(definition.asset_id)
+            if record is not None and record.state is ResourceState.LOADED:
+                raise RuntimeError(
+                    f"Cannot replace loaded resource: {definition.asset_id}")
+            if self._dependents.get(definition.asset_id):
+                raise RuntimeError(
+                    f"Cannot replace resource used by loaded dependents: {definition.asset_id}")
+
+    @staticmethod
+    def _validate_manifest_graph(definitions: tuple[ResourceDefinition, ...]) -> None:
+        graph = {item.asset_id: item.dependencies for item in definitions}
+        visiting: set[AssetId] = set()
+        visited: set[AssetId] = set()
+
+        def visit(asset_id: AssetId) -> None:
+            if asset_id in visiting:
+                raise ValueError(f"Manifest dependency cycle at {asset_id}")
+            if asset_id in visited:
+                return
+            visiting.add(asset_id)
+            for dependency_id in graph.get(asset_id, ()):
+                if dependency_id in graph:
+                    visit(dependency_id)
+            visiting.remove(asset_id)
+            visited.add(asset_id)
+
+        for asset_id in graph:
+            visit(asset_id)
 
     def _is_handle_valid(self, asset_id: AssetId, generation: int) -> bool:
         record = self._records.get(asset_id)

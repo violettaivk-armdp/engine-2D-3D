@@ -57,20 +57,16 @@ class ResourcePipelineTests(unittest.TestCase):
     def test_stale_handle_cannot_release_reloaded_generation(self):
         asset_id = AssetId("asset", "generation")
         self.manager.register(ResourceDefinition(asset_id, "base.txt", "text"))
-
         old_handle = self.manager.load(asset_id)
         old_object_id = old_handle.object_id
         self.assertTrue(self.manager.unload(asset_id, force=True))
-
         new_handle = self.manager.load(asset_id)
         new_object_id = new_handle.object_id
         self.assertNotEqual(old_object_id, new_object_id)
-
         self.assertFalse(old_handle.release())
         self.assertTrue(new_handle.is_valid)
         self.assertEqual(new_handle.value, "base")
         self.assertEqual(new_handle.object_id, new_object_id)
-
         self.assertTrue(new_handle.release())
         self.assertEqual(self.manager.state_of(asset_id), ResourceState.UNLOADED)
 
@@ -78,24 +74,83 @@ class ResourcePipelineTests(unittest.TestCase):
         asset_id = AssetId("asset", "release-once")
         self.manager.register(ResourceDefinition(asset_id, "base.txt", "text"))
         handle = self.manager.load(asset_id)
-
         self.assertTrue(handle.release())
         self.assertFalse(handle.release())
         self.assertEqual(self.manager.state_of(asset_id), ResourceState.UNLOADED)
 
-    def test_dependencies_load_before_owner_and_release_with_owner(self):
+    def test_dependencies_have_internal_leases_and_shared_owners(self):
+        base_id = AssetId("asset", "base")
+        first_id = AssetId("asset", "first")
+        second_id = AssetId("asset", "second")
+        self.manager.register_manifest(AssetManifest(assets=[
+            AssetEntry(base_id, "base.txt", "text"),
+            AssetEntry(first_id, "derived.txt", "text", (base_id,)),
+            AssetEntry(second_id, "derived.txt", "text", (base_id,)),
+        ]))
+        first = self.manager.load(first_id)
+        second = self.manager.load(second_id)
+        self.assertEqual(self.manager.ownership_of(base_id), (0, 2))
+        self.assertEqual(set(self.manager.dependents_of(base_id)), {first_id, second_id})
+        self.assertFalse(self.manager.unload(base_id, force=True))
+        first.release()
+        self.assertEqual(self.manager.state_of(base_id), ResourceState.LOADED)
+        second.release()
+        self.assertEqual(self.manager.state_of(base_id), ResourceState.UNLOADED)
+
+    def test_external_dependency_lease_survives_parent_unload(self):
         base_id = AssetId("asset", "base")
         derived_id = AssetId("asset", "derived")
-        manifest = AssetManifest(assets=[
+        self.manager.register_manifest(AssetManifest(assets=[
             AssetEntry(base_id, "base.txt", "text"),
             AssetEntry(derived_id, "derived.txt", "text", (base_id,)),
-        ])
-        self.manager.register_manifest(manifest)
-        handle = self.manager.load(derived_id)
-        self.assertEqual(handle.value, "derived")
-        self.assertEqual(self.manager.get(base_id), "base")
-        handle.release()
+        ]))
+        base_handle = self.manager.load(base_id)
+        derived_handle = self.manager.load(derived_id)
+        derived_handle.release()
+        self.assertTrue(base_handle.is_valid)
+        self.assertEqual(self.manager.ownership_of(base_id), (1, 0))
+        base_handle.release()
         self.assertEqual(self.manager.state_of(base_id), ResourceState.UNLOADED)
+
+    def test_replace_rejects_resource_used_by_loaded_parent(self):
+        base_id = AssetId("asset", "base")
+        derived_id = AssetId("asset", "derived")
+        self.manager.register_manifest(AssetManifest(assets=[
+            AssetEntry(base_id, "base.txt", "text"),
+            AssetEntry(derived_id, "derived.txt", "text", (base_id,)),
+        ]))
+        parent = self.manager.load(derived_id)
+        with self.assertRaisesRegex(RuntimeError, "loaded dependents"):
+            self.manager.register(
+                ResourceDefinition(base_id, "derived.txt", "text"), replace=True)
+        self.assertEqual(self.manager.get(base_id), "base")
+        parent.release()
+
+    def test_manifest_registration_is_atomic_on_validation_error(self):
+        existing = AssetId("asset", "existing")
+        new_id = AssetId("asset", "new")
+        missing = AssetId("asset", "missing")
+        self.manager.register(ResourceDefinition(existing, "base.txt", "text"))
+        manifest = AssetManifest(assets=[
+            AssetEntry(new_id, "derived.txt", "text"),
+            AssetEntry(AssetId("asset", "broken"), "base.txt", "text", (missing,)),
+        ])
+        with self.assertRaisesRegex(KeyError, "Unknown dependency"):
+            self.manager.register_manifest(manifest)
+        self.assertFalse(self.manager.registry.contains(new_id))
+        self.assertTrue(self.manager.registry.contains(existing))
+
+    def test_manifest_registration_is_atomic_on_duplicate_or_replace_conflict(self):
+        existing = AssetId("asset", "existing")
+        added = AssetId("asset", "added")
+        self.manager.register(ResourceDefinition(existing, "base.txt", "text"))
+        manifest = AssetManifest(assets=[
+            AssetEntry(added, "derived.txt", "text"),
+            AssetEntry(existing, "base.txt", "text"),
+        ])
+        with self.assertRaises(ValueError):
+            self.manager.register_manifest(manifest)
+        self.assertFalse(self.manager.registry.contains(added))
 
     def test_manifest_validator_detects_missing_files_and_dependencies(self):
         entry = AssetEntry(

@@ -26,11 +26,22 @@ class ResourceRegistry:
         self._definitions: dict[AssetId, ResourceDefinition] = {}
 
     def register(self, definition: ResourceDefinition, *, replace: bool = False) -> None:
-        if not isinstance(definition, ResourceDefinition):
-            raise TypeError("definition must be a ResourceDefinition")
-        if definition.asset_id in self._definitions and not replace:
-            raise ValueError(f"Resource already registered: {definition.asset_id}")
-        self._definitions[definition.asset_id] = definition
+        self.register_many((definition,), replace=replace)
+
+    def register_many(self, definitions, *, replace: bool = False) -> None:
+        batch = tuple(definitions)
+        staged = dict(self._definitions)
+        batch_ids = set()
+        for definition in batch:
+            if not isinstance(definition, ResourceDefinition):
+                raise TypeError("definition must be a ResourceDefinition")
+            if definition.asset_id in batch_ids:
+                raise ValueError(f"Duplicate resource in registration batch: {definition.asset_id}")
+            batch_ids.add(definition.asset_id)
+            if definition.asset_id in staged and not replace:
+                raise ValueError(f"Resource already registered: {definition.asset_id}")
+            staged[definition.asset_id] = definition
+        self._definitions = staged
 
     def unregister(self, asset_id: AssetId) -> ResourceDefinition:
         return self._definitions.pop(asset_id)
