@@ -828,7 +828,14 @@ def main():
         scene_factory.register("planet", lambda payload: Scene(1, name="planet"))
         scene_manager = SceneManager(scene_factory)
         scene_manager.set_initial(Scene(0, name="landscape"))
-        diagnostics = FrameDiagnostics(host.profile, api)
+        diagnostics = FrameDiagnostics(
+            host.profile, api,
+            gl_info={
+                'vendor': gl_text(api, GL_VENDOR),
+                'renderer': gl_text(api, GL_RENDERER),
+                'version': version,
+            },
+        )
         runtime = EngineRuntime(scene_manager=scene_manager, diagnostics=diagnostics)
         runtime.initialize()
         runtime.start()
