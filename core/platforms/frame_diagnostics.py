@@ -13,7 +13,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 
 def _gl_string(gl: Any, constant_name: str) -> str | None:
@@ -33,7 +33,14 @@ class FrameDiagnostics:
     MAX_LOG_BYTES = 4 * 1024 * 1024
     FLUSH_EVERY_FRAMES = 60
 
-    def __init__(self, profile: Any, gl: Any, output_path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        profile: Any,
+        gl: Any,
+        output_path: str | Path | None = None,
+        *,
+        gl_info: Mapping[str, str | None] | None = None,
+    ) -> None:
         override = os.environ.get("TRUEVIOLET_FRAME_DIAGNOSTICS")
         self.enabled = (
             override.strip().lower() in {"1", "true", "on", "yes"}
@@ -70,9 +77,9 @@ class FrameDiagnostics:
             "platform": platform.platform(),
             "platform_name": getattr(profile, "name", "unknown"),
             "graphics_api": getattr(profile, "graphics_api", "unknown"),
-            "gl_vendor": _gl_string(gl, "GL_VENDOR"),
-            "gl_renderer": _gl_string(gl, "GL_RENDERER"),
-            "gl_version": _gl_string(gl, "GL_VERSION"),
+            "gl_vendor": gl_info.get("vendor") if gl_info is not None else _gl_string(gl, "GL_VENDOR"),
+            "gl_renderer": gl_info.get("renderer") if gl_info is not None else _gl_string(gl, "GL_RENDERER"),
+            "gl_version": gl_info.get("version") if gl_info is not None else _gl_string(gl, "GL_VERSION"),
             "timing_semantics": "CPU wall-clock; GPU execution time is not measured",
             "fixed_step_timing_semantics": "Per-step phases are nested where applicable; do not sum parent and child phases.",
             "frame_budget_ms": 1000.0 / 60.0,
