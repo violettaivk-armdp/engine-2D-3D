@@ -78,36 +78,22 @@ class EngineRuntime(Lifecycle):
         self.scene_manager = manager
 
     def register_system(self, system: System, *, replace: bool = False) -> System:
-        registered = self.system_registry.register(system, replace=replace)
-        try:
-            if self.state in (LifecycleState.INITIALIZED, LifecycleState.STARTED):
-                if registered.state is LifecycleState.NEW:
-                    registered.initialize()
-                if self.state is LifecycleState.STARTED and registered.state is not LifecycleState.STARTED:
-                    registered.start()
-            self.system_schedule.rebuild()
-        except BaseException:
-            self.system_registry.unregister(registered.name)
-            self.system_schedule.rebuild()
-            raise
+        return self.register_systems((system,), replace=replace)[0]
+
+    def register_systems(
+        self, systems, *, replace: bool = False
+    ) -> tuple[System, ...]:
+        if self.state is not LifecycleState.NEW:
+            raise RuntimeError("Systems must be registered before runtime initialization")
+        registered = self.system_registry.register_many(systems, replace=replace)
+        self.system_schedule.rebuild()
         return registered
 
     def unregister_system(self, name: str) -> System:
-        system = self.system_registry.get(name)
+        if self.state is not LifecycleState.NEW:
+            raise RuntimeError("Systems must be unregistered before runtime initialization")
         removed = self.system_registry.unregister(name)
         self.system_schedule.rebuild()
-        errors = []
-        try:
-            if system.state is LifecycleState.STARTED:
-                system.stop()
-        except BaseException as error:
-            errors.append(error)
-        try:
-            system.dispose()
-        except BaseException as error:
-            errors.append(error)
-        if errors:
-            raise BaseExceptionGroup(f"System {name!r} cleanup failed", errors)
         return removed
 
     def _run_phase(self, phase: Phase, delta: float) -> None:
