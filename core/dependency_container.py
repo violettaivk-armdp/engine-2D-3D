@@ -4,11 +4,7 @@ from collections.abc import Callable, Iterable
 from enum import Enum
 from threading import RLock
 
-from .errors import (
-    DependencyCycleError,
-    DuplicateRegistrationError,
-    MissingDependencyError,
-)
+from .errors import DependencyCycleError, DuplicateRegistrationError, MissingDependencyError
 
 
 class Lifetime(str, Enum):
@@ -42,13 +38,8 @@ class DependencyContainer:
         return DependencyContainer(self, name=name)
 
     def register(
-        self,
-        key: object,
-        provider: Callable,
-        lifetime: Lifetime = Lifetime.SINGLETON,
-        *,
-        replace: bool = False,
-        dependencies: Iterable[object] = (),
+        self, key: object, provider: Callable, lifetime: Lifetime = Lifetime.SINGLETON,
+        *, replace: bool = False, dependencies: Iterable[object] = (),
     ) -> None:
         if not callable(provider):
             raise TypeError("provider must be callable")
@@ -56,7 +47,6 @@ class DependencyContainer:
         dependencies = tuple(dependencies)
         if key in dependencies:
             raise DependencyCycleError(f"Dependency cycle: {key!r} depends on itself")
-
         with self._lock:
             self._ensure_open()
             if key in self._providers and not replace:
@@ -66,15 +56,19 @@ class DependencyContainer:
             self._providers[key] = (provider, lifetime, dependencies)
 
     def register_instance(
-        self, key: object, instance: object, *, replace: bool = False, owned: bool = False
+        self, key: object, instance: object, *, replace: bool = False,
+        owned: bool = False, dependencies: Iterable[object] = (),
     ) -> None:
+        dependencies = tuple(dependencies)
+        if key in dependencies:
+            raise DependencyCycleError(f"Dependency cycle: {key!r} depends on itself")
         with self._lock:
             self._ensure_open()
             if key in self._providers and not replace:
                 raise DuplicateRegistrationError(f"Dependency already registered: {key!r}")
             if replace and key in self._providers:
                 self._dispose_key(key)
-            self._providers[key] = (lambda: instance, Lifetime.SINGLETON, ())
+            self._providers[key] = (lambda: instance, Lifetime.SINGLETON, dependencies)
             if owned:
                 self._instances[key] = instance
             else:
@@ -95,11 +89,10 @@ class DependencyContainer:
                 raise DependencyCycleError(f"Dependency cycle: {chain}")
 
             provider, lifetime, dependencies = entry
-            for dependency in dependencies:
-                self.resolve(dependency)
-
             self._resolving.append(key)
             try:
+                for dependency in dependencies:
+                    self.resolve(dependency)
                 instance = provider()
             finally:
                 self._resolving.pop()
@@ -143,7 +136,14 @@ class DependencyContainer:
                 self._instances.clear()
                 self._transients.clear()
 
-            self._providers.clear()
+            if dispose and errors:
+                remaining = set(self._instances)
+                self._providers = {
+                    key: entry for key, entry in self._providers.items()
+                    if key in remaining
+                }
+            else:
+                self._providers.clear()
             if errors:
                 raise ExceptionGroup("DependencyContainer cleanup failed", errors)
 
@@ -179,10 +179,9 @@ class DependencyContainer:
         return ordered
 
     def _dispose_key(self, key: object) -> None:
-        instance = self._instances.get(key)
-        if instance is None:
+        if key not in self._instances:
             return
-        self._dispose_instance(instance)
+        self._dispose_instance(self._instances[key])
         del self._instances[key]
 
     @staticmethod
