@@ -17,7 +17,14 @@ from core.platforms import (
 )
 from core.platforms.frame_diagnostics import FrameDiagnostics
 from core.platforms.pygame_host import _load_gl_api
-from core.platforms.host_api import (\n    HostConfig, compute_cover_display, create_application_host,\n    register_application_host_adapter, unregister_application_host_adapter,\n)
+from core.platforms.host_api import (
+    FrameInput,
+    HostConfig,
+    compute_cover_display,
+    create_application_host,
+    register_application_host_adapter,
+    unregister_application_host_adapter,
+)
 
 
 class PlatformContractsTests(unittest.TestCase):
