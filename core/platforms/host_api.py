@@ -53,6 +53,7 @@ class DisplayState:
     scale: float
     dpi: float
     orientation: Orientation
+    safe_area: tuple[float, float, float, float] = (0, 0, 0, 0)
 
     @property
     def physical_size(self) -> tuple[int, int]:
@@ -88,6 +89,7 @@ class FrameInput:
 
     snapshot: InputSnapshot
     display: DisplayState
+    key_pulses: frozenset[str] = frozenset()
     mouse_x: float = 0.0
     mouse_y: float = 0.0
     pointers: tuple[PointerSample, ...] = ()
@@ -166,6 +168,7 @@ def compute_cover_display(
     design_w: int,
     design_h: int,
     dpi: float = 96.0,
+    safe_area: tuple[float, float, float, float] = (0, 0, 0, 0),
 ) -> DisplayState:
     """Full-surface cover mapping: expand FOV on the long axis, uniform scale."""
     pw, ph = max(1, int(physical_w)), max(1, int(physical_h))
@@ -193,6 +196,7 @@ def compute_cover_display(
         scale=float(scale),
         dpi=float(dpi) if dpi > 0 else 96.0,
         orientation=orientation,
+        safe_area=tuple(float(value) for value in safe_area),
     )
 
 
