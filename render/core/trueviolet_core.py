@@ -198,8 +198,6 @@ def _desktop_shader_api():
         glBindAttribLocation, glLinkProgram, glGetProgramiv,
         glGetProgramInfoLog, glDeleteProgram, GL_COMPILE_STATUS, GL_LINK_STATUS,
     )
-    from .shader_compiler import compile_shader, compile_program
-
     def decode_log(value):
         return value.decode(errors="replace") if isinstance(value, bytes) else str(value)
 
