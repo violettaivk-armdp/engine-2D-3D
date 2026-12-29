@@ -110,6 +110,19 @@ class CoreContractsTests(unittest.TestCase):
         self.assertEqual(runtime.frame, 1)
         runtime.dispose()
 
+    def test_runtime_runs_fixed_updates_without_blocking_variable_updates(self):
+        runtime = EngineRuntime(fixed_delta=0.01, max_fixed_steps=4)
+        fixed = []
+        variable = []
+        runtime.scheduler.schedule(lambda dt: fixed.append(dt), Phase.FIXED_UPDATE)
+        runtime.scheduler.schedule(lambda dt: variable.append(dt), Phase.UPDATE)
+        runtime.initialize()
+        runtime.start()
+        runtime.advance(0.025)
+        self.assertEqual(fixed, [0.01, 0.01])
+        self.assertEqual(variable, [0.025])
+        self.assertEqual(runtime.fixed_steps_last_frame, 2)
+        runtime.dispose()
     def test_gpu_resource_uses_shared_identity_and_disposes_once(self):
         released = []
         resource = GpuResource('texture', lambda: released.append(True))
