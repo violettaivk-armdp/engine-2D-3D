@@ -362,6 +362,77 @@ class CoreContractsTests(unittest.TestCase):
         with self.assertRaises(MissingDependencyError):
             container.resolve("missing")
 
+
+    def test_dependency_container_mixed_lifetimes_follow_instance_dependency_order(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        container.register("c", lambda: Service("C"))
+        container.register(
+            "b", lambda: Service("B"), lifetime="transient", dependencies=("c",)
+        )
+        container.register("a", lambda: Service("A"), dependencies=("b",))
+        container.resolve("a")
+        container.close()
+        self.assertEqual(calls, ["A", "B", "C"])
+
+    def test_dependency_container_failed_dependent_keeps_its_dependencies_alive(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label, fail=False):
+                self.label = label
+                self.fail = fail
+
+            def dispose(self):
+                calls.append(self.label)
+                if self.fail:
+                    self.fail = False
+                    raise RuntimeError(self.label)
+
+        container = DependencyContainer()
+        container.register("c", lambda: Service("C"))
+        container.register(
+            "b", lambda: Service("B", fail=True), lifetime="transient",
+            dependencies=("c",),
+        )
+        container.register("a", lambda: Service("A"), dependencies=("b",))
+        container.resolve("a")
+        with self.assertRaises(ExceptionGroup):
+            container.close()
+        self.assertEqual(calls, ["A", "B"])
+        container.close()
+        self.assertEqual(calls, ["A", "B", "B", "C"])
+
+    def test_dependency_container_tracks_each_transient_dependency_instance(self):
+        calls = []
+
+        class Service:
+            def __init__(self, label):
+                self.label = label
+
+            def dispose(self):
+                calls.append(self.label)
+
+        container = DependencyContainer()
+        container.register("leaf", lambda: Service("leaf"), lifetime="transient")
+        container.register(
+            "owner", lambda: Service("owner"), lifetime="transient",
+            dependencies=("leaf",),
+        )
+        first = container.resolve("owner")
+        second = container.resolve("owner")
+        self.assertIsNot(first, second)
+        container.close()
+        self.assertEqual(calls, ["owner", "leaf", "owner", "leaf"])
+
     def test_clock_and_timestep(self):
         self.assertGreaterEqual(MonotonicClock().now(), 0)
         self.assertTrue(TimeStep.fixed_step(1 / 60).fixed)
