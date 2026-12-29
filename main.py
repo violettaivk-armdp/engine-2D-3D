@@ -793,7 +793,7 @@ def main():
         get_resource = lambda key: resource_handles[resource_ids[key]].value
         programs = (get_resource('landscape'), get_resource('planet'))
         post_program = get_resource('post')
-        crt_glow_prog = get_resource('crt') .glow_program
+        crt_glow_prog = get_resource('crt').glow_program
         crt_screen_prog = get_resource('crt').screen_program
         quad = get_resource('quad')
         target = get_resource('target')
@@ -905,7 +905,7 @@ def main():
                         ):
                             asset_id = resource_ids[key]
                             definition = resource_manager.registry.get(asset_id)
-                            resource_manager.registry.register(ResourceDefinition(
+                            resource_manager.register(ResourceDefinition(
                                 asset_id, definition.source, definition.resource_type,
                                 metadata={'factory': factory}, dependencies=definition.dependencies), replace=True)
                             resource_handles[asset_id] = resource_manager.load(asset_id)
