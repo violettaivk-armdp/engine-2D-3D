@@ -88,6 +88,11 @@ class EngineApplication:
         self._require_started()
         self.host.present()
 
+    def suspend_resources(self) -> None:
+        """Release context-bound resources while the host is entering background."""
+        self._require_started()
+        self._close_resources()
+
     def recreate_resources(self):
         """Replace context-bound resources after the host restored its graphics context."""
         self._require_started()
