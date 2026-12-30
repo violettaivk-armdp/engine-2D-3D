@@ -1014,7 +1014,7 @@ def main():
             set_uniforms(api, graphics['post_program'], post_uniforms)
             graphics['quad'].draw(graphics['post_program'])
             api['bind_fbo'](GL_FRAMEBUFFER, graphics['target'].framebuffer)
-            invalidate_fbo(api, target.framebuffer)
+            invalidate_fbo(api, graphics['target'].framebuffer)
 
             if use_crt:
                 graphics['tube'].present(graphics['quad'])
