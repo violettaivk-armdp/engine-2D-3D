@@ -23,6 +23,7 @@ from .event_queue import EventQueue
 from .lifecycle import Lifecycle, LifecycleState
 from .dependency_container import DependencyContainer, Lifetime
 from .runtime import EngineRuntime
+from .application import EngineApplication
 from .input import InputSnapshot
 from .systems import System, SystemRegistry, SystemSchedule
 from .systems.scene import (Scene, SceneState, SceneManager, SceneTransition,
@@ -42,7 +43,7 @@ __all__ = [
     "Delay", "Join", "Race", "RaceResult", "BackgroundOperation",
     "delay", "join", "race", "Event",
     "EventHub", "Subscription", "EventQueue", "Lifecycle",
-    "LifecycleState", "DependencyContainer", "Lifetime", "EngineRuntime",
+    "LifecycleState", "DependencyContainer", "Lifetime", "EngineRuntime", "EngineApplication",
     "InputSnapshot",
     "System", "SystemRegistry", "SystemSchedule", "Scene", "SceneState",
     "SceneManager", "SceneTransition", "SceneTransitionQueue", "SceneFactory",
