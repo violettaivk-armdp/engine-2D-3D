@@ -56,9 +56,9 @@ class World(Lifecycle):
         if entity is None: raise ValueError("Entity must belong to this World")
         active = bool(active)
         if entity.active == active: return False
-        entity.active = active
+        entity._active = active
         for component in entity.components:
-            if active and self.state.value == "started" and component.state.value == "stopped": component.start()
+            if active and self.state.value == "started" and component.state.value in ("initialized", "stopped"): component.start()
             elif not active and component.state.value == "started": component.stop()
         return True
 
