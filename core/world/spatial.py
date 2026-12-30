@@ -1,5 +1,8 @@
 """2D bounds and deterministic broad/narrow-phase overlap queries."""
 from dataclasses import dataclass
+from core.world.component import Component
+from core.systems import System
+from core.scheduler import Phase
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,15 +35,15 @@ def entity_aabb(entity):
     return AABB(x-hw, y-hh, x+hw, y+hh)
 
 
-class BoxCollider(__import__('core.world.component', fromlist=['Component']).Component):
+class BoxCollider(Component):
     def __init__(self, width=1.0, height=1.0, *, is_trigger=False):
         super().__init__()
         if width <= 0 or height <= 0: raise ValueError("Collider dimensions must be positive")
         self.width=float(width); self.height=float(height); self.is_trigger=bool(is_trigger)
 
 
-class CollisionSystem(__import__('core.systems', fromlist=['System']).System):
-    def __init__(self, *, name="collisions", phase=__import__('core.scheduler', fromlist=['Phase']).Phase.PHYSICS):
+class CollisionSystem(System):
+    def __init__(self, *, name="collisions", phase=Phase.FIXED_UPDATE):
         super().__init__(name=name, phase=phase, priority=200)
         self.collisions = ()
     def process(self, world, delta_time):
