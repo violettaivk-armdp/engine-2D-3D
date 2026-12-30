@@ -176,6 +176,45 @@ class TaskSystemTests(unittest.TestCase):
             gate.set()
             system.close()
 
+    def test_update_respects_step_budget_and_rotates_tasks_fairly(self):
+        system = TaskSystem(max_steps_per_update=2, max_update_time=None)
+        events = []
+        try:
+            handles = []
+            for number in range(5):
+                def worker(value=number):
+                    events.append(value)
+                    yield delay(10)
+                handles.append(system.spawn(worker))
+
+            system.update(0)
+            self.assertEqual(system.last_update_steps, 2)
+            self.assertEqual(events, [0, 1])
+            system.update(0)
+            self.assertEqual(system.last_update_steps, 2)
+            self.assertEqual(events, [0, 1, 2, 3])
+            system.update(0)
+            self.assertEqual(system.last_update_steps, 1)
+            self.assertEqual(events, [0, 1, 2, 3, 4])
+        finally:
+            system.close()
+
+    def test_tasks_spawned_during_update_wait_for_next_frame(self):
+        system = TaskSystem(max_steps_per_update=10, max_update_time=None)
+        events = []
+        try:
+            def parent():
+                events.append("parent")
+                system.spawn(lambda: events.append("child"))
+                yield delay(1)
+            system.spawn(parent)
+            system.update(0)
+            self.assertEqual(events, ["parent"])
+            system.update(0)
+            self.assertEqual(events, ["parent", "child"])
+        finally:
+            system.close()
+
     def test_completion_callback_and_result(self):
         completed = []
         system = TaskSystem(on_completed=lambda handle: completed.append(handle))
