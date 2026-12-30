@@ -22,7 +22,7 @@ class EngineRuntime(Lifecycle):
         self,
         *,
         event_capacity: int = 4096,
-        fixed_delta: float | None = None,
+        fixed_delta: float | None = 1.0 / 60.0,
         max_fixed_steps: int = 8,
         world=None,
         scene_manager: SceneManager | None = None,
