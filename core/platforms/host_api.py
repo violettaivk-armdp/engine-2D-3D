@@ -225,6 +225,8 @@ def unregister_application_host_adapter(profile: PlatformProfile) -> bool:
 def create_application_host(
     config: HostConfig | None = None,
     profile: PlatformProfile | None = None,
+    *,
+    gl_loader=None,
 ) -> ApplicationHost:
     """Construct a host only when the selected profile has an explicit backend.
 
@@ -242,7 +244,7 @@ def create_application_host(
 
     from core.platforms.pygame_host import PygameApplicationHost
 
-    return PygameApplicationHost(config=config, profile=profile)
+    return PygameApplicationHost(config=config, profile=profile, gl_loader=gl_loader)
 
 
 __all__ = [
