@@ -23,10 +23,9 @@ Android / Pydroid 3, Pygame + OpenGL ES 3.0.
 import ctypes
 import ctypes.util
 import sys
-import pygame
 from core import EngineRuntime, Phase
 from core.platforms.host_api import HostConfig
-from core.platforms.pygame_host import PygameApplicationHost
+from core.platforms.host_api import create_application_host
 from core.platforms.frame_diagnostics import FrameDiagnostics
 from core.systems.scene import Scene, SceneFactory, SceneManager
 from resources.core import AssetId, AssetResolver, ResourceDefinition, ResourceManager
@@ -769,7 +768,7 @@ def draw_scene(api, quad, scene, programs, uniforms, background, t):
 
 
 def main():
-    host = PygameApplicationHost(
+    host = create_application_host(
         HostConfig(
             title='TrueViolet Core | Pixel-perfect mobile',
             width=960,
@@ -896,7 +895,6 @@ def main():
         use_crt = True
         print('Color grade: universal LUT, strength =', color_grade.STRENGTH)
 
-        clock = pygame.time.Clock()
         elapsed = 0.0
         paused = False
         running = True
@@ -947,7 +945,7 @@ def main():
         print('CRT opt: mediump, 2-tap, glow every', CrtPass.GLOW_EVERY, 'frame(s); anti-shimmer pack on')
 
         while running:
-            clock.tick(60)
+            application.pace(60)
             now = runtime.clock.now()
             dt = min(max(now - last_time, 0.0), 0.05)
             last_time = now
