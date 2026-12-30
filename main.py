@@ -777,31 +777,60 @@ def main():
         ),
         gl_loader=init_gles,
     )
-    resource_manager = None
-    resource_handles = {}
-    runtime = None
-    try:
-        host.start()
-        w, h = host.display().physical_size
-        print(f'Screen: {w}×{h} (native, 100% area)')
+    bundle = {}
+    scene_factory = SceneFactory()
+    scene_factory.register("landscape", lambda payload: Scene(0, name="landscape"))
+    scene_factory.register("planet", lambda payload: Scene(1, name="planet"))
+    scene_manager = SceneManager(scene_factory)
+    scene_manager.set_initial(Scene(0, name="landscape"))
 
-        api = host.gl()
+    def create_resources(active_host):
+        api = active_host.gl()
+        w, h = active_host.display().physical_size
+        api['disable'](GL_DEPTH_TEST)
+        api['pixel_store'](GL_UNPACK_ALIGNMENT, 1)
+        manager, handles, ids = create_resource_manager(api, w, h)
+        bundle.update(handles=handles, ids=ids)
+        return manager
+
+    def create_runtime(active_host, resources):
+        api = active_host.gl()
         version = gl_text(api, GL_VERSION)
+        diagnostics = FrameDiagnostics(
+            active_host.profile, api,
+            gl_info={
+                'vendor': gl_text(api, GL_VENDOR),
+                'renderer': gl_text(api, GL_RENDERER),
+                'version': version,
+            },
+        )
+        bundle['gl_version'] = version
+        return EngineRuntime(scene_manager=scene_manager, diagnostics=diagnostics)
+
+    application = EngineApplication(
+        host,
+        resource_manager_factory=create_resources,
+        runtime_factory=create_runtime,
+    )
+    try:
+        application.start()
+        runtime = application.runtime
+        resource_manager = application.resources
+        resource_handles = bundle['handles']
+        resource_ids = bundle['ids']
+        w, h = host.display().physical_size
+        api = host.gl()
+        version = bundle['gl_version']
+        print(f'Screen: {w}×{h} (native, 100% area)')
         print('GL_VERSION:', version)
         print('GL_RENDERER:', gl_text(api, GL_RENDERER))
         print('GL_VENDOR:', gl_text(api, GL_VENDOR))
         if 'OpenGL ES 3' not in version:
             raise RuntimeError(f'Нужен GLES 3.0, получен контекст: {version}')
 
-        api['disable'](GL_DEPTH_TEST)
-        api['pixel_store'](GL_UNPACK_ALIGNMENT, 1)
-
-        resource_manager, resource_handles, resource_ids = create_resource_manager(api, w, h)
         get_resource = lambda key: resource_handles[resource_ids[key]].value.value
         programs = (get_resource('landscape'), get_resource('planet'))
         post_program = get_resource('post')
-        crt_glow_prog = get_resource('crt').glow_program
-        crt_screen_prog = get_resource('crt').screen_program
         quad = get_resource('quad')
         target = get_resource('target')
         background = get_resource('background')
@@ -822,23 +851,6 @@ def main():
         elapsed = 0.0
         paused = False
         running = True
-
-        scene_factory = SceneFactory()
-        scene_factory.register("landscape", lambda payload: Scene(0, name="landscape"))
-        scene_factory.register("planet", lambda payload: Scene(1, name="planet"))
-        scene_manager = SceneManager(scene_factory)
-        scene_manager.set_initial(Scene(0, name="landscape"))
-        diagnostics = FrameDiagnostics(
-            host.profile, api,
-            gl_info={
-                'vendor': gl_text(api, GL_VENDOR),
-                'renderer': gl_text(api, GL_RENDERER),
-                'version': version,
-            },
-        )
-        runtime = EngineRuntime(scene_manager=scene_manager, diagnostics=diagnostics)
-        runtime.initialize()
-        runtime.start()
         last_time = runtime.clock.now()
 
         def stop_application(_event):
