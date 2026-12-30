@@ -36,6 +36,24 @@ class World(Lifecycle):
 
     def get_entity(self, entity_id): return self._entities.get(int(entity_id))
 
+    def register_system(self, system, *, replace=False):
+        self.systems.register(system, replace=replace)
+        self.schedule.rebuild()
+        if self.state.value != "new": system.initialize()
+        if self.state.value == "started": system.start()
+        return system
+
+    def set_active(self, entity, active):
+        entity = self._resolve(entity)
+        if entity is None: raise ValueError("Entity must belong to this World")
+        active = bool(active)
+        if entity.active == active: return False
+        entity.active = active
+        for component in entity.components:
+            if active and self.state.value == "started" and component.state.value == "stopped": component.start()
+            elif not active and component.state.value == "started": component.stop()
+        return True
+
     def destroy_entity(self, entity, *, recursive=True):
         with self._lock:
             entity = self._resolve(entity)
@@ -58,7 +76,7 @@ class World(Lifecycle):
     def set_parent(self, entity, parent, *, keep_world=False):
         entity = self._resolve(entity)
         parent = self._resolve(parent) if parent is not None else None
-        if entity is None or (parent is not None and parent is None): raise ValueError("Entities must belong to this World")
+        if entity is None or (parent is not None and parent.world is not self): raise ValueError("Entities must belong to this World")
         if parent is entity: raise ValueError("Entity cannot parent itself")
         old_parent = entity.parent
         if old_parent is not None: old_parent.children.remove(entity)
