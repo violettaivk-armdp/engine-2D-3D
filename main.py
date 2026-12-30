@@ -1011,7 +1011,7 @@ def main():
             api['active_texture'](GL_TEXTURE0)
             api['bind_texture'](GL_TEXTURE_2D, graphics['target'].texture)
             post_uniforms['uUseGrade'] = 1.0 if use_grade else 0.0
-            set_uniforms(api, post_program, post_uniforms)
+            set_uniforms(api, graphics['post_program'], post_uniforms)
             graphics['quad'].draw(graphics['post_program'])
             api['bind_fbo'](GL_FRAMEBUFFER, graphics['target'].framebuffer)
             invalidate_fbo(api, target.framebuffer)
