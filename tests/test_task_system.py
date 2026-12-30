@@ -71,6 +71,29 @@ class TaskSystemTests(unittest.TestCase):
         yield delay(seconds)
         return value
 
+    def test_race_chooses_earliest_completion_not_handle_order(self):
+        first = self.tasks.spawn(lambda: 1)
+        second = self.tasks.spawn(lambda: 2)
+
+        # Complete in reverse registration order before the race is polled.
+        self.tasks._finish(second._task, TaskState.SUCCEEDED)
+        second._task.result = "second"
+        self.tasks._finish(first._task, TaskState.SUCCEEDED)
+        first._task.result = "first"
+
+        output = []
+
+        def parent():
+            output.append((yield race(first, second)))
+
+        handle = self.tasks.spawn(parent)
+        self.tasks.update(0)
+        self.tasks.update(0)
+
+        self.assertTrue(handle.done)
+        self.assertIs(output[0].winner, second)
+        self.assertEqual(output[0].value, "second")
+
     def test_cancel_closes_generator_and_runs_finally(self):
         events = []
 
