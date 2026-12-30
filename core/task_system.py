@@ -187,6 +187,7 @@ class TaskSystem:
         self._closed = False
         self.on_completed = on_completed
         self.on_failed = on_failed
+        self.callback_errors: list[Exception] = []
 
     def group(self, *, cancel_on_error: bool = True) -> TaskGroup:
         self._ensure_open()
@@ -360,11 +361,14 @@ class TaskSystem:
         handle = TaskHandle(task)
         if task.group is not None:
             task.group._completed(task)
-        if state is TaskState.FAILED:
-            if self.on_failed is not None:
-                self.on_failed(handle, task.exception)
-        elif self.on_completed is not None:
-            self.on_completed(handle)
+        try:
+            if state is TaskState.FAILED:
+                if self.on_failed is not None:
+                    self.on_failed(handle, task.exception)
+            elif self.on_completed is not None:
+                self.on_completed(handle)
+        except Exception as exc:
+            self.callback_errors.append(exc)
 
     def cancel_all(self) -> None:
         for task in self._tasks:
