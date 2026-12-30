@@ -21,6 +21,47 @@ class Probe(Component):
 
 
 class WorldTests(unittest.TestCase):
+    def test_dispatch_runs_on_owner_thread_and_isolates_failures(self):
+        import threading
+
+        world = World()
+        owner = threading.get_ident()
+        applied = []
+        futures = []
+
+        def producer():
+            futures.append(world.dispatch(lambda: applied.append(threading.get_ident())))
+            futures.append(world.dispatch(lambda: (_ for _ in ()).throw(ValueError("bad command"))))
+            futures.append(world.dispatch(lambda: applied.append("after error")))
+
+        thread = threading.Thread(target=producer)
+        thread.start()
+        thread.join()
+        self.assertEqual(applied, [])
+        self.assertEqual(world.process_commands(), 3)
+        self.assertEqual(applied, [owner, "after error"])
+        self.assertTrue(futures[0].done())
+        with self.assertRaises(ValueError):
+            futures[1].result()
+        self.assertIsNone(futures[2].result())
+
+    def test_dispatch_rejects_drain_from_non_owner_thread(self):
+        import threading
+
+        world = World()
+        errors = []
+        thread = threading.Thread(target=lambda: self._capture_error(world.process_commands, errors))
+        thread.start()
+        thread.join()
+        self.assertIsInstance(errors[0], RuntimeError)
+
+    @staticmethod
+    def _capture_error(callback, errors):
+        try:
+            callback()
+        except BaseException as exc:
+            errors.append(exc)
+
     def test_entity_create_component_remove_and_destroy(self):
         world=World()
         entity=world.create_entity("player")
