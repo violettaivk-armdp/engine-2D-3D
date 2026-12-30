@@ -87,8 +87,6 @@ class SceneContractsTests(unittest.TestCase):
             attempts += 1
             scene = TestScene("game", events)
             if attempts == 1:
-                original_initialize = scene.initialize
-
                 def fail_once():
                     raise RuntimeError("temporary initialization failure")
 
