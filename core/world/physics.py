@@ -16,7 +16,7 @@ class RigidBody2D(Component):
 
 class PhysicsSystem(System):
     def __init__(self, *, gravity=(0.0, 980.0), name="physics"):
-        super().__init__(name=name, phase=Phase.PHYSICS, priority=100)
+        super().__init__(name=name, phase=Phase.FIXED_UPDATE, priority=100)
         self.gravity=tuple(map(float, gravity))
     def process(self, world, delta_time):
         for entity in world.entities:
