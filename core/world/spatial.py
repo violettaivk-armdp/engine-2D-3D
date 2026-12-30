@@ -1,5 +1,6 @@
 """2D bounds and deterministic broad/narrow-phase overlap queries."""
 from dataclasses import dataclass
+from math import cos, radians, sin
 from core.world.component import Component
 from core.systems import System
 from core.scheduler import Phase
@@ -31,7 +32,9 @@ def entity_aabb(entity):
     collider = entity.get_component(BoxCollider)
     if collider is None: return None
     x, y, rotation, sx, sy = entity.transform.world
-    hw, hh = collider.width * abs(sx) * 0.5, collider.height * abs(sy) * 0.5
+    angle = radians(rotation)
+    hw = (abs(cos(angle)) * collider.width * abs(sx) + abs(sin(angle)) * collider.height * abs(sy)) * 0.5
+    hh = (abs(sin(angle)) * collider.width * abs(sx) + abs(cos(angle)) * collider.height * abs(sy)) * 0.5
     return AABB(x-hw, y-hh, x+hw, y+hh)
 
 
