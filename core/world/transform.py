@@ -50,6 +50,8 @@ class Transform:
             if node is self: raise ValueError("Transform hierarchy cycle")
             node = node._parent
         old_world = self.world if keep_world else None
+        if keep_world and parent is not None and (parent.world[3] == 0 or parent.world[4] == 0):
+            raise ZeroDivisionError("Cannot preserve world transform under zero scale")
         if self._parent is not None: self._parent._children.discard(self)
         self._parent = parent
         if parent is not None: parent._children.add(self)
