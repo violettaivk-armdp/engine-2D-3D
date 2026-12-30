@@ -1,12 +1,13 @@
 """Deterministic owner of entities, components, hierarchy and world systems."""
 from __future__ import annotations
 
-from threading import RLock
+from threading import RLock, get_ident
 from core.lifecycle import Lifecycle
 from core.scheduler import Phase
 from core.systems import SystemRegistry, SystemSchedule
 from .entity import Entity
 from .component import Component
+from .command_queue import WorldCommandQueue
 
 
 class World(Lifecycle):
@@ -16,8 +17,22 @@ class World(Lifecycle):
         self._entities = {}
         self._next_id = 1
         self._lock = RLock()
+        self._commands = WorldCommandQueue()
+        self._owner_thread_id = get_ident()
         self.systems = SystemRegistry()
         self.schedule = SystemSchedule(self.systems)
+
+    def _assert_owner_thread(self):
+        if get_ident() != self._owner_thread_id:
+            raise RuntimeError("World mutations must run on the owner thread")
+
+    def dispatch(self, callback, *args, **kwargs):
+        """Schedule a callback for execution on the World owner thread."""
+        return self._commands.dispatch(callback, *args, **kwargs)
+
+    def process_commands(self, *, limit=None):
+        """Apply the command batch queued before this drain began."""
+        return self._commands.drain(limit=limit)
 
     @property
     def entities(self): return tuple(self._entities.values())
@@ -33,6 +48,7 @@ class World(Lifecycle):
         return tuple(entity for entity in self.entities if entity.active and (box := entity_aabb(entity)) is not None and box.overlaps(bounds))
 
     def create_entity(self, name=None, *, parent=None):
+        self._assert_owner_thread()
         with self._lock:
             if parent is not None and (not isinstance(parent, Entity) or parent.world is not self):
                 raise ValueError("Parent must belong to this World")
@@ -54,6 +70,7 @@ class World(Lifecycle):
     def get_entity(self, entity_id): return self._entities.get(int(entity_id))
 
     def register_system(self, system, *, replace=False):
+        self._assert_owner_thread()
         self.systems.register(system, replace=replace)
         self.schedule.rebuild()
         if self.state.value != "new": system.initialize()
@@ -61,6 +78,7 @@ class World(Lifecycle):
         return system
 
     def set_active(self, entity, active):
+        self._assert_owner_thread()
         entity = self._resolve(entity)
         if entity is None: raise ValueError("Entity must belong to this World")
         active = bool(active)
@@ -72,6 +90,7 @@ class World(Lifecycle):
         return True
 
     def destroy_entity(self, entity, *, recursive=True):
+        self._assert_owner_thread()
         with self._lock:
             entity = self._resolve(entity)
             if entity is None: return False
@@ -91,6 +110,7 @@ class World(Lifecycle):
             return True
 
     def set_parent(self, entity, parent, *, keep_world=False):
+        self._assert_owner_thread()
         if parent is not None and (not isinstance(parent, Entity) or parent.world is not self):
             raise ValueError("Parent must belong to this World")
         entity = self._resolve(entity)
@@ -103,6 +123,7 @@ class World(Lifecycle):
         if parent is not None: parent.children.append(entity)
 
     def add_component(self, entity, component):
+        self._assert_owner_thread()
         entity = self._resolve(entity)
         if entity is None: raise ValueError("Entity must belong to this World")
         if not isinstance(component, Component): raise TypeError("component must derive from Component")
@@ -121,6 +142,7 @@ class World(Lifecycle):
         return component
 
     def remove_component(self, entity, component_or_type):
+        self._assert_owner_thread()
         entity = self._resolve(entity)
         if entity is None: return False
         component = component_or_type if isinstance(component_or_type, Component) else entity._components.get(component_or_type)
@@ -162,6 +184,7 @@ class World(Lifecycle):
                 if component.state.value == "started": component.stop()
 
     def on_dispose(self):
+        self._commands.close()
         errors = []
         for entity in reversed(self.entities):
             try: self.destroy_entity(entity)
@@ -172,6 +195,9 @@ class World(Lifecycle):
         if errors: raise ExceptionGroup("World disposal failed", errors)
 
     def run_phase(self, phase: Phase, delta_time: float):
+        self._assert_owner_thread()
+        if phase is Phase.PRE_UPDATE:
+            self.process_commands()
         if self.state.value != "started": return 0
         return self.schedule.run(phase, self, delta_time)
 
