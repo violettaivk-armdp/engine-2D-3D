@@ -191,18 +191,12 @@ class EngineApplication:
         return GraphicsContext(self._graphics_generation, self.host.gl(), self.host.display())
 
     def suspend_resources(self) -> None:
-        """Release context-bound resources while the host is entering background."""
-        self._require_started()
-        self._close_resources()
+        """Compatibility alias for the complete graphics context loss transition."""
+        self.graphics_context_lost()
 
     def recreate_resources(self):
-        """Replace context-bound resources after the host restored its graphics context."""
-        self._require_started()
-        self._close_resources()
-        self.resources = self._resource_manager_factory(self.host)
-        if self.resources is None:
-            raise RuntimeError("Resource manager factory returned None")
-        return self.resources
+        """Compatibility alias for complete graphics context restoration."""
+        return self.graphics_context_restored()
 
     def close(self) -> None:
         if self._closed:
