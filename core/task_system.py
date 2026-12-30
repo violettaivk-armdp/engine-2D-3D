@@ -370,6 +370,22 @@ class TaskSystem:
         except Exception as exc:
             self.callback_errors.append(exc)
 
+    def submit_world_task(self, world, function: Callable, apply: Callable,
+                          *args, name: str = "", **kwargs) -> TaskHandle:
+        """Run work in a worker and apply its result on the world's owner thread."""
+        self._ensure_open()
+        if not callable(function) or not callable(apply):
+            raise TypeError("function and apply must be callable")
+        if not callable(getattr(world, "dispatch", None)):
+            raise TypeError("world must provide thread-safe dispatch()")
+
+        def pipeline():
+            result = yield self.submit_background(function, *args, **kwargs)
+            command = world.dispatch(apply, world, result)
+            return (yield BackgroundOperation(command))
+
+        return self.spawn(pipeline, name=name or getattr(function, "__name__", "world-task"))
+
     def cancel_all(self) -> None:
         for task in self._tasks:
             task.cancel_requested = True
