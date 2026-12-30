@@ -24,6 +24,14 @@ class World(Lifecycle):
     @property
     def entity_count(self): return len(self._entities)
 
+    def query(self, *component_types):
+        if not component_types: return tuple(entity for entity in self.entities if entity.active)
+        return tuple(entity for entity in self.entities if entity.active and all(entity.get_component(kind) is not None for kind in component_types))
+
+    def find_entities_in_aabb(self, bounds):
+        from .spatial import entity_aabb
+        return tuple(entity for entity in self.entities if entity.active and (box := entity_aabb(entity)) is not None and box.overlaps(bounds))
+
     def create_entity(self, name=None, *, parent=None):
         with self._lock:
             entity = Entity(self._next_id, name); self._next_id += 1
