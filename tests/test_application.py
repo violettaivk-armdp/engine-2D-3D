@@ -19,6 +19,12 @@ class FakeHost:
         self.calls.append("host.start")
         self._running = True
 
+    def gl(self):
+        return object()
+
+    def display(self):
+        return (640, 480)
+
     def poll(self):
         return None
 
