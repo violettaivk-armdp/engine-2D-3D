@@ -9,6 +9,7 @@ from .asset_id import AssetId
 from .resource_loader import LoaderRegistry, ResourceLoader
 from .resource_manager import ResourceManager
 from .resource_registry import ResourceDefinition, ResourceRegistry
+from .image_data import ImageData
 
 __all__ = [
     "AssetEntry", "AssetManifest", "AssetResolver", "AssetValidator",
