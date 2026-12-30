@@ -1,4 +1,4 @@
-""""Active scene ownership and safe scene replacement."""
+"""Active scene ownership and safe scene replacement."""
 
 from threading import RLock
 
@@ -93,4 +93,3 @@ class SceneManager:
             if scene.state is LifecycleState.STARTED:
                 scene.stop()
             scene.dispose()
-"
