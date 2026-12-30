@@ -23,7 +23,7 @@ Android / Pydroid 3, Pygame + OpenGL ES 3.0.
 import ctypes
 import ctypes.util
 import sys
-from core import EngineRuntime, Phase
+from core import EngineApplication, EngineRuntime, Phase
 from core.platforms.host_api import HostConfig
 from core.platforms.host_api import create_application_host
 from core.platforms.frame_diagnostics import FrameDiagnostics
