@@ -807,11 +807,60 @@ def main():
         bundle['gl_version'] = version
         return EngineRuntime(scene_manager=scene_manager, diagnostics=diagnostics)
 
+    class DemoGraphicsLifecycle:
+        def __init__(self):
+            self.application = None
+
+        def on_graphics_context_lost(self, context):
+            bundle.pop('graphics', None)
+
+        def on_graphics_context_restored(self, context):
+            handles, ids = bundle['handles'], bundle['ids']
+            get = lambda key: handles[ids[key]].value.value
+            bundle['graphics'] = {
+                'programs': (get('landscape'), get('planet')),
+                'post_program': get('post'), 'quad': get('quad'),
+                'target': get('target'), 'background': get('background'),
+                'grade': get('grade'), 'tube': get('crt'),
+            }
+            graphics = bundle['graphics']
+            graphics['crt_glow_program'] = graphics['tube'].glow_program
+            graphics['crt_screen_program'] = graphics['tube'].screen_program
+            if 'scene_uniforms' in bundle:
+                size = context.display.physical_size
+                bundle['scene_uniforms']['uResolution'] = tuple(map(float, size))
+                bundle['post_uniforms']['uResolution'] = tuple(map(float, size))
+
+        def on_display_changed(self, context):
+            graphics, handles, ids = bundle['graphics'], bundle['handles'], bundle['ids']
+            manager, api = self.application.resources, context.api
+            width, height = context.display.physical_size
+            for key in ('crt', 'background', 'target'):
+                handles[ids[key]].release()
+            factories = {
+                'target': lambda: RenderTarget(api, width, height),
+                'background': lambda: Background(api, graphics['quad'], width, height),
+                'crt': lambda: CrtPass(api, width, height, glow_program=graphics['crt_glow_program'], screen_program=graphics['crt_screen_program']),
+            }
+            for key, factory in factories.items():
+                asset_id = ids[key]
+                definition = manager.registry.get(asset_id)
+                manager.register(ResourceDefinition(asset_id, definition.source, definition.resource_type, metadata={'factory': factory}, dependencies=definition.dependencies), replace=True)
+                handles[asset_id] = manager.load(asset_id)
+            graphics['target'] = handles[ids['target']].value.value
+            graphics['background'] = handles[ids['background']].value.value
+            graphics['tube'] = handles[ids['crt']].value.value
+            bundle['scene_uniforms']['uResolution'] = (float(width), float(height))
+            bundle['post_uniforms']['uResolution'] = (float(width), float(height))
+
+    graphics_lifecycle = DemoGraphicsLifecycle()
     application = EngineApplication(
         host,
         resource_manager_factory=create_resources,
         runtime_factory=create_runtime,
     )
+    graphics_lifecycle.application = application
+    application.register_graphics_participant(graphics_lifecycle)
     try:
         application.start()
         runtime = application.runtime
