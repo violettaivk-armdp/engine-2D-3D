@@ -1,4 +1,4 @@
-"""FIFO queue for scene changes committed at a safe frame boundary."""
+""""FIFO queue for scene changes committed at a safe frame boundary."""
 
 from collections import deque
 from threading import RLock
@@ -16,6 +16,11 @@ class SceneTransitionQueue:
             raise TypeError("transition must be a SceneTransition")
         with self._lock:
             self._items.append(transition)
+
+    def peek(self) -> SceneTransition | None:
+        """Return the next transition without removing it."""
+        with self._lock:
+            return self._items[0] if self._items else None
 
     def dequeue(self) -> SceneTransition | None:
         with self._lock:
@@ -37,3 +42,4 @@ class SceneTransitionQueue:
 
     def __bool__(self) -> bool:
         return len(self) > 0
+"
