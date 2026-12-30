@@ -13,8 +13,16 @@ class Entity:
         self.parent = None
         self.children: list[Entity] = []
         self._components: dict[type, object] = {}
-        self.active = True
+        self._active = True
         self.destroyed = False
+
+    @property
+    def active(self): return self._active
+
+    @active.setter
+    def active(self, value):
+        if self.world is None: self._active = bool(value)
+        else: self.world.set_active(self, value)
 
     @property
     def components(self): return tuple(self._components.values())
