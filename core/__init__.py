@@ -29,6 +29,8 @@ from .input import InputSnapshot
 from .systems import System, SystemRegistry, SystemSchedule
 from .systems.scene import (Scene, SceneState, SceneManager, SceneTransition,
                             SceneTransitionQueue, SceneFactory)
+from .world import (World, Entity, Component, Transform, AABB, BoxCollider, Collision,
+                    CollisionSystem, RigidBody2D, PhysicsSystem, Camera2D)
 
 __all__ = [
     "T", "EventHandler", "SupportsUpdate", "ClockProtocol", "Disposable",
@@ -48,4 +50,6 @@ __all__ = [
     "InputSnapshot",
     "System", "SystemRegistry", "SystemSchedule", "Scene", "SceneState",
     "SceneManager", "SceneTransition", "SceneTransitionQueue", "SceneFactory",
+    "World", "Entity", "Component", "Transform", "AABB", "BoxCollider",
+    "Collision", "CollisionSystem", "RigidBody2D", "PhysicsSystem", "Camera2D",
 ]
