@@ -956,7 +956,7 @@ def main():
 
             frame_input = application.poll()
             if frame_input.graphics_suspend and resource_manager is not None:
-                application.suspend_resources()
+                application.graphics_context_lost()
                 resource_manager = None
                 resource_handles.clear()
 
@@ -964,25 +964,9 @@ def main():
                 continue
 
             if frame_input.graphics_restore:
-                api = host.gl()
-                api['disable'](GL_DEPTH_TEST)
-                api['pixel_store'](GL_UNPACK_ALIGNMENT, 1)
+                application.graphics_context_restored()
+                resource_manager = application.resources
                 w, h = frame_input.display.physical_size
-                resource_manager = application.recreate_resources()
-                resource_handles = bundle['handles']
-                resource_ids = bundle['ids']
-                programs = (resource_handles[resource_ids['landscape']].value.value,
-                            resource_handles[resource_ids['planet']].value.value)
-                post_program = resource_handles[resource_ids['post']].value.value
-                crt_glow_prog = resource_handles[resource_ids['crt']].value.value.glow_program
-                crt_screen_prog = resource_handles[resource_ids['crt']].value.value.screen_program
-                quad = resource_handles[resource_ids['quad']].value.value
-                target = resource_handles[resource_ids['target']].value.value
-                background = resource_handles[resource_ids['background']].value.value
-                grade = resource_handles[resource_ids['grade']].value.value
-                tube = resource_handles[resource_ids['crt']].value.value
-                scene_uniforms['uResolution'] = (float(w), float(h))
-                post_uniforms['uResolution'] = (float(w), float(h))
 
             if frame_input.quit_requested:
                 runtime.post('app.quit')
@@ -1011,28 +995,7 @@ def main():
                     runtime.post('app.scene.toggle')
 
             if frame_input.resized and not frame_input.graphics_restore:
-                w, h = frame_input.display.physical_size
-                if w > 0 and h > 0:
-                    for key in ('crt', 'background', 'target'):
-                        resource_handles[resource_ids[key]].release()
-                    for key, factory in (
-                        ('target', lambda: RenderTarget(api, w, h)),
-                        ('background', lambda: Background(api, quad, w, h)),
-                        ('crt', lambda: CrtPass(api, w, h, glow_program=crt_glow_prog, screen_program=crt_screen_prog)),
-                    ):
-                        asset_id = resource_ids[key]
-                        definition = resource_manager.registry.get(asset_id)
-                        resource_manager.register(ResourceDefinition(
-                            asset_id, definition.source, definition.resource_type,
-                            metadata={'factory': factory}, dependencies=definition.dependencies), replace=True)
-                        resource_handles[asset_id] = resource_manager.load(asset_id)
-                    target = get_resource('target')
-                    background = get_resource('background')
-                    tube = get_resource('crt')
-                    scene_uniforms['uResolution'] = (float(w), float(h))
-                    post_uniforms['uResolution'] = (float(w), float(h))
-                    print(f'Resized → {w}×{h}')
-
+                application.display_changed()
             application.advance(dt)
             if not running:
                 break
