@@ -237,6 +237,20 @@ class PlatformContractsTests(unittest.TestCase):
         configure.assert_not_called()
         self.assertTrue(host.running)
 
+    def test_host_factory_forwards_custom_gl_loader(self):
+        loader = lambda: object()
+        with patch("core.platforms.pygame_host.PygameApplicationHost") as host_type:
+            sentinel = object()
+            host_type.return_value = sentinel
+            result = create_application_host(profile=ANDROID_PROFILE, gl_loader=loader)
+
+        self.assertIs(result, sentinel)
+        host_type.assert_called_once_with(
+            config=None,
+            profile=ANDROID_PROFILE,
+            gl_loader=loader,
+        )
+
     def test_host_factory_is_lazy(self):
         host = create_application_host(HostConfig(title="test"), WINDOWS_PROFILE)
         self.assertFalse(host.running)
