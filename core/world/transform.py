@@ -54,18 +54,26 @@ class Transform:
         self._parent = parent
         if parent is not None: parent._children.add(self)
         if keep_world:
-            self._x, self._y, self._rotation, self._scale_x, self._scale_y = old_world
+            if parent is None:
+                self._x, self._y, self._rotation, self._scale_x, self._scale_y = old_world
+            else:
+                self._x, self._y = parent.inverse_transform_point(old_world[:2])
+                _, _, parent_rotation, parent_sx, parent_sy = parent.world
+                if parent_sx == 0 or parent_sy == 0:
+                    raise ZeroDivisionError("Cannot preserve world transform under zero scale")
+                self._rotation = old_world[2] - parent_rotation
+                self._scale_x, self._scale_y = old_world[3] / parent_sx, old_world[4] / parent_sy
         self._changed()
 
     @property
     def world(self):
-        parent_revision = self._parent._revision if self._parent else -1
-        stamp = self._revision + parent_revision
+        parent_world = self._parent.world if self._parent else None
+        stamp = (self._revision, parent_world)
         if stamp != self._cached_revision:
             if self._parent is None:
                 self._world = (self._x, self._y, self._rotation, self._scale_x, self._scale_y)
             else:
-                px, py, pr, psx, psy = self._parent.world
+                px, py, pr, psx, psy = parent_world
                 angle = radians(pr); c, s = cos(angle), sin(angle)
                 self._world = (px + (self._x * psx * c - self._y * psy * s), py + (self._x * psx * s + self._y * psy * c), pr + self._rotation, psx * self._scale_x, psy * self._scale_y)
             self._cached_revision = stamp
