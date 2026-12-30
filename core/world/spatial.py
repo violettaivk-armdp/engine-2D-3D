@@ -41,7 +41,7 @@ class BoxCollider(__import__('core.world.component', fromlist=['Component']).Com
 
 class CollisionSystem(__import__('core.systems', fromlist=['System']).System):
     def __init__(self, *, name="collisions", phase=__import__('core.scheduler', fromlist=['Phase']).Phase.PHYSICS):
-        super().__init__(name=name, phase=phase)
+        super().__init__(name=name, phase=phase, priority=200)
         self.collisions = ()
     def process(self, world, delta_time):
         colliders = [e for e in world.entities if e.active and e.get_component(BoxCollider) is not None]
