@@ -812,18 +812,19 @@ def main():
             self.application = None
 
         def on_graphics_context_lost(self, context):
-            bundle.pop('graphics', None)
+            bundle.setdefault('graphics', {}).clear()
 
         def on_graphics_context_restored(self, context):
             handles, ids = bundle['handles'], bundle['ids']
             get = lambda key: handles[ids[key]].value.value
-            bundle['graphics'] = {
+            graphics = bundle.setdefault('graphics', {})
+            graphics.clear()
+            graphics.update({
                 'programs': (get('landscape'), get('planet')),
                 'post_program': get('post'), 'quad': get('quad'),
                 'target': get('target'), 'background': get('background'),
                 'grade': get('grade'), 'tube': get('crt'),
-            }
-            graphics = bundle['graphics']
+            })
             graphics['crt_glow_program'] = graphics['tube'].glow_program
             graphics['crt_screen_program'] = graphics['tube'].screen_program
             if 'scene_uniforms' in bundle:
@@ -877,24 +878,15 @@ def main():
         if 'OpenGL ES 3' not in version:
             raise RuntimeError(f'Нужен GLES 3.0, получен контекст: {version}')
 
-        get_resource = lambda key: resource_handles[resource_ids[key]].value.value
-        programs = (get_resource('landscape'), get_resource('planet'))
-        post_program = get_resource('post')
-        quad = get_resource('quad')
-        target = get_resource('target')
-        background = get_resource('background')
-        grade = get_resource('grade')
-        scene_uniforms = {'uResolution': (float(w), float(h)), 'uTime': 0.0, 'uPixelSize': PIXEL_SIZE}
-        post_uniforms = {
+        graphics = bundle['graphics']
+        bundle['scene_uniforms'] = scene_uniforms = {'uResolution': (float(w), float(h)), 'uTime': 0.0, 'uPixelSize': PIXEL_SIZE}
+        bundle['post_uniforms'] = post_uniforms = {
             'uResolution': (float(w), float(h)), 'uMatrixSize': float(BAYER_SIZE),
             'uLevels': float(COLOR_LEVELS), 'uPixelSize': PIXEL_SIZE,
             'uScene': 0, 'uSnes': 1.0 if SNES_GRADE else 0.0,
             'uGrade': 1, 'uUseGrade': 0.0,
         }
         use_grade = SNES_GRADE
-        tube = get_resource('crt')
-        crt_glow_prog = tube.glow_program
-        crt_screen_prog = tube.screen_program
         use_crt = True
         print('Color grade: universal LUT, strength =', color_grade.STRENGTH)
 
@@ -934,7 +926,7 @@ def main():
             nonlocal use_crt
             use_crt = not use_crt
             if use_crt:
-                tube._glow_age = 999
+                graphics['tube']._glow_age = 999
 
         runtime.scheduler.schedule(advance_animation, Phase.UPDATE, name='scene-time')
         runtime.subscribe('app.quit', stop_application)
@@ -1001,31 +993,31 @@ def main():
                 break
             application.render(dt)
 
-            target.bind()
+            graphics['target'].bind()
             api['clear_color'](0.025, 0.035, 0.055, 1.0)
             api['clear'](GL_COLOR_BUFFER_BIT)
             scene = scene_manager.active_scene.world
-            draw_scene(api, quad, scene, programs, scene_uniforms, background, elapsed)
+            draw_scene(api, graphics['quad'], scene, graphics['programs'], scene_uniforms, graphics['background'], elapsed)
 
             if use_crt:
-                tube.frame.bind()
+                graphics['tube'].frame.bind()
             else:
                 api['bind_fbo'](GL_FRAMEBUFFER, 0)
-                api['viewport'](0, 0, w, h)
+                api['viewport'](0, 0, *host.display().physical_size)
             api['clear_color'](0.0, 0.0, 0.0, 1.0)
             api['clear'](GL_COLOR_BUFFER_BIT)
             api['active_texture'](GL_TEXTURE1)
-            api['bind_texture'](GL_TEXTURE_2D, grade.texture)
+            api['bind_texture'](GL_TEXTURE_2D, graphics['grade'].texture)
             api['active_texture'](GL_TEXTURE0)
-            api['bind_texture'](GL_TEXTURE_2D, target.texture)
+            api['bind_texture'](GL_TEXTURE_2D, graphics['target'].texture)
             post_uniforms['uUseGrade'] = 1.0 if use_grade else 0.0
             set_uniforms(api, post_program, post_uniforms)
-            quad.draw(post_program)
-            api['bind_fbo'](GL_FRAMEBUFFER, target.framebuffer)
+            graphics['quad'].draw(graphics['post_program'])
+            api['bind_fbo'](GL_FRAMEBUFFER, graphics['target'].framebuffer)
             invalidate_fbo(api, target.framebuffer)
 
             if use_crt:
-                tube.present(quad)
+                graphics['tube'].present(graphics['quad'])
 
             application.present()
             application.late(dt)
