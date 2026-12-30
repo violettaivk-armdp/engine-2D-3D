@@ -903,9 +903,9 @@ def main():
             dt = min(max(now - last_time, 0.0), 0.05)
             last_time = now
 
-            frame_input = host.poll()
+            frame_input = application.poll()
             if frame_input.graphics_suspend and resource_manager is not None:
-                resource_manager.close()
+                application.suspend_resources()
                 resource_manager = None
                 resource_handles.clear()
 
@@ -917,7 +917,9 @@ def main():
                 api['disable'](GL_DEPTH_TEST)
                 api['pixel_store'](GL_UNPACK_ALIGNMENT, 1)
                 w, h = frame_input.display.physical_size
-                resource_manager, resource_handles, resource_ids = create_resource_manager(api, w, h)
+                resource_manager = application.recreate_resources()
+                resource_handles = bundle['handles']
+                resource_ids = bundle['ids']
                 programs = (resource_handles[resource_ids['landscape']].value.value,
                             resource_handles[resource_ids['planet']].value.value)
                 post_program = resource_handles[resource_ids['post']].value.value
@@ -980,10 +982,10 @@ def main():
                     post_uniforms['uResolution'] = (float(w), float(h))
                     print(f'Resized → {w}×{h}')
 
-            runtime.advance(dt)
+            application.advance(dt)
             if not running:
                 break
-            runtime.render_phase(dt)
+            application.render(dt)
 
             target.bind()
             api['clear_color'](0.025, 0.035, 0.055, 1.0)
@@ -1011,21 +1013,14 @@ def main():
             if use_crt:
                 tube.present(quad)
 
-            host.present()
-            runtime.late_phase(dt)
+            application.present()
+            application.late(dt)
 
     finally:
-        if runtime is not None:
-            try:
-                runtime.dispose()
-            except BaseException as cleanup_error:
-                print(f'Runtime cleanup error: {cleanup_error!r}', file=sys.stderr)
-        if resource_manager is not None:
-            try:
-                resource_manager.close()
-            except BaseException as cleanup_error:
-                print(f'ResourceManager cleanup error: {cleanup_error!r}', file=sys.stderr)
-        host.shutdown()
+        try:
+            application.close()
+        except BaseException as cleanup_error:
+            print(f'Application cleanup error: {cleanup_error!r}', file=sys.stderr)
 
 if __name__ == '__main__':
     try:
