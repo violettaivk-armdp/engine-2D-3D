@@ -96,11 +96,11 @@ class World(Lifecycle):
         entity = self._resolve(entity)
         if entity is None: raise ValueError("Entity must belong to this World")
         if parent is entity: raise ValueError("Entity cannot parent itself")
+        entity.transform.set_parent(parent.transform if parent else None, keep_world=keep_world)
         old_parent = entity.parent
         if old_parent is not None: old_parent.children.remove(entity)
         entity.parent = parent
         if parent is not None: parent.children.append(entity)
-        entity.transform.set_parent(parent.transform if parent else None, keep_world=keep_world)
 
     def add_component(self, entity, component):
         entity = self._resolve(entity)
