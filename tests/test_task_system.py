@@ -226,6 +226,54 @@ class TaskSystemTests(unittest.TestCase):
         finally:
             system.close()
 
+    def test_completion_callback_error_does_not_interrupt_other_tasks(self):
+        events = []
+
+        def on_completed(handle):
+            events.append(("callback", handle.result()))
+            if handle.result() == 1:
+                raise RuntimeError("completion callback failed")
+
+        system = TaskSystem(on_completed=on_completed)
+        try:
+            first = system.spawn(lambda: 1)
+            second = system.spawn(lambda: events.append(("task", 2)))
+            system.update(0)
+
+            self.assertEqual(first.result(), 1)
+            self.assertTrue(second.done)
+            self.assertEqual(events, [("callback", 1), ("task", 2), ("callback", None)])
+            self.assertEqual(len(system.callback_errors), 1)
+            self.assertIsInstance(system.callback_errors[0], RuntimeError)
+            self.assertEqual(str(system.callback_errors[0]), "completion callback failed")
+        finally:
+            system.close()
+
+    def test_failure_callback_error_does_not_interrupt_other_tasks(self):
+        events = []
+
+        def on_failed(handle, error):
+            events.append(("failed", str(error)))
+            raise RuntimeError("failure callback failed")
+
+        system = TaskSystem(on_failed=on_failed)
+        try:
+            def fail():
+                raise ValueError("task failed")
+                yield None
+
+            failed = system.spawn(fail)
+            succeeded = system.spawn(lambda: events.append(("task", "continued")))
+            system.update(0)
+
+            self.assertEqual(failed.state, TaskState.FAILED)
+            self.assertTrue(succeeded.done)
+            self.assertEqual(events, [("failed", "task failed"), ("task", "continued")])
+            self.assertEqual(len(system.callback_errors), 1)
+            self.assertEqual(str(system.callback_errors[0]), "failure callback failed")
+        finally:
+            system.close()
+
 
 if __name__ == "__main__":
     unittest.main()
