@@ -1,4 +1,4 @@
-""""FIFO queue for scene changes committed at a safe frame boundary."""
+"""FIFO queue for scene changes committed at a safe frame boundary."""
 
 from collections import deque
 from threading import RLock
@@ -42,4 +42,3 @@ class SceneTransitionQueue:
 
     def __bool__(self) -> bool:
         return len(self) > 0
-"
