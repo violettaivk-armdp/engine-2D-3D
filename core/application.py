@@ -1,6 +1,7 @@
 """Standard application composition and lifecycle for engine projects."""
 
 from collections.abc import Callable
+from time import monotonic, sleep
 from typing import Any
 
 from core.lifecycle import LifecycleState
@@ -31,6 +32,7 @@ class EngineApplication:
         self._graphics_participants = []
         self._graphics_generation = 0
         self._graphics_available = False
+        self._next_frame_deadline = None
 
     @property
     def running(self) -> bool:
@@ -72,6 +74,23 @@ class EngineApplication:
             if len(errors) > 1:
                 raise BaseExceptionGroup("Application startup and rollback failed", errors)
             raise
+
+    def pace(self, frames_per_second: float) -> None:
+        """Apply backend-independent frame pacing without exposing SDL timing."""
+        self._require_started()
+        if frames_per_second <= 0:
+            raise ValueError("frames_per_second must be positive")
+        interval = 1.0 / float(frames_per_second)
+        now = monotonic()
+        deadline = self._next_frame_deadline
+        if deadline is None or now - deadline > interval:
+            deadline = now + interval
+        else:
+            remaining = deadline - now
+            if remaining > 0:
+                sleep(remaining)
+            deadline += interval
+        self._next_frame_deadline = deadline
 
     def poll(self):
         self._require_started()
