@@ -2,6 +2,8 @@
 import unittest
 
 from core.lifecycle import LifecycleState
+from core.runtime import EngineRuntime
+from core.systems.scene import SceneManager
 from core.scheduler import Phase
 from core.systems.scene import Scene
 from core.world import (World, Component, BoxCollider, CollisionSystem,
@@ -72,6 +74,19 @@ class WorldTests(unittest.TestCase):
         collisions=world.systems.get("collisions").collisions
         self.assertEqual(len(collisions), 1)
         self.assertLess(first.transform.x, 1.0)
+
+    def test_runtime_drives_active_world_systems(self):
+        world=World()
+        world.register_system(PhysicsSystem(gravity=(0, 0)))
+        entity=world.create_entity("actor")
+        body=entity.add_component(RigidBody2D(velocity=(60, 0)))
+        manager=SceneManager()
+        manager.set_initial(Scene(world, name="runtime-world"))
+        runtime=EngineRuntime(scene_manager=manager, fixed_delta=1/60)
+        runtime.initialize(); runtime.start()
+        runtime.advance(1/60)
+        self.assertAlmostEqual(entity.transform.x, 1.0)
+        runtime.stop(); runtime.dispose()
 
     def test_camera_round_trip(self):
         world=World()
