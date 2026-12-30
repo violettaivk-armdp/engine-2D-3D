@@ -2,7 +2,6 @@
 """Сцена 2: PNG-фон -> пиксельарт + воздушный шар (SDF)."""
 import math
 from pathlib import Path
-import pygame
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BG_FILE = PROJECT_ROOT / 'resources' / 'background' / '1000550891.png'
@@ -56,12 +55,9 @@ void main() {
 '''
 
 
-def load_source(screen_w, screen_h, pixel_size):
-    """PNG -> исходные RGB-байты и геометрия уменьшения (cover)."""
-    image = pygame.image.load(BG_FILE)
-    rgb = pygame.Surface(image.get_size(), 0, 32)
-    rgb.blit(image, (0, 0))
-    sw, sh = rgb.get_width(), rgb.get_height()
+def load_source(image, screen_w, screen_h, pixel_size):
+    """Calculate cover sampling from platform-neutral RGB image data."""
+    sw, sh = image.width, image.height
 
     view_w = math.ceil(screen_w / pixel_size)
     view_h = math.ceil(screen_h / pixel_size)
@@ -70,7 +66,7 @@ def load_source(screen_w, screen_h, pixel_size):
     th = max(view_h, round(sh * scale))
     step = sh / th                      # исходных пикселей на логический
     origin_y = (th - view_h) // 2 * step
-    return (sw, sh, pygame.image.tostring(rgb, 'RGB'),
+    return (sw, sh, image.pixels,
             tw, view_h, step, origin_y, tw - view_w)
 
 
