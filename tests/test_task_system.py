@@ -141,6 +141,41 @@ class TaskSystemTests(unittest.TestCase):
             time.sleep(0.005)
         self.assertEqual(output, [42])
 
+    def test_background_queue_is_bounded_and_capacity_is_released(self):
+        from core.task_system import BackgroundQueueFullError
+
+        gate = threading.Event()
+        system = TaskSystem(max_workers=1, max_pending_background=1)
+        try:
+            operation = system.submit_background(lambda: (gate.wait(2), 1)[1])
+            self.assertEqual(system.background_in_flight, 1)
+            with self.assertRaises(BackgroundQueueFullError):
+                system.submit_background(lambda: 2)
+            gate.set()
+            self.assertEqual(operation.future.result(timeout=1), 1)
+            self.assertEqual(system.background_in_flight, 0)
+            next_operation = system.submit_background(lambda: 3)
+            self.assertEqual(next_operation.future.result(timeout=1), 3)
+            self.assertEqual(system.background_in_flight, 0)
+        finally:
+            gate.set()
+            system.close()
+
+    def test_background_capacity_released_when_submit_is_cancelled(self):
+        gate = threading.Event()
+        system = TaskSystem(max_workers=1, max_pending_background=2)
+        try:
+            first = system.submit_background(lambda: (gate.wait(2), 1)[1])
+            second = system.submit_background(lambda: 2)
+            self.assertTrue(second.future.cancel())
+            self.assertEqual(system.background_in_flight, 1)
+            gate.set()
+            first.future.result(timeout=1)
+            self.assertEqual(system.background_in_flight, 0)
+        finally:
+            gate.set()
+            system.close()
+
     def test_completion_callback_and_result(self):
         completed = []
         system = TaskSystem(on_completed=lambda handle: completed.append(handle))
