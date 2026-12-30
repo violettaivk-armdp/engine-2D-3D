@@ -1,4 +1,4 @@
-"""Active scene ownership and safe scene replacement."""
+""""Active scene ownership and safe scene replacement."""
 
 from threading import RLock
 
@@ -40,7 +40,7 @@ class SceneManager:
         self.transitions.enqueue(SceneTransition(target, payload))
 
     def commit_pending(self, *, limit: int | None = None) -> int:
-        """Apply queued transitions; call only at a frame boundary."""
+        """Apply queued transitions; failed transitions remain pending for retry."""
         if limit is not None and limit < 0:
             raise ValueError("limit must be non-negative")
         with self._lock:
@@ -50,10 +50,13 @@ class SceneManager:
             applied = 0
             try:
                 while self.transitions and (limit is None or applied < limit):
-                    transition = self.transitions.dequeue()
+                    transition = self.transitions.peek()
                     if transition is None:
                         break
                     self._replace(transition)
+                    removed = self.transitions.dequeue()
+                    if removed is not transition:
+                        raise RuntimeError("Scene transition queue changed during commit")
                     applied += 1
                 return applied
             finally:
@@ -90,3 +93,4 @@ class SceneManager:
             if scene.state is LifecycleState.STARTED:
                 scene.stop()
             scene.dispose()
+"
