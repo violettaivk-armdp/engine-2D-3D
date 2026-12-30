@@ -28,6 +28,7 @@ from core.platforms.host_api import HostConfig
 from core.platforms.host_api import create_application_host
 from core.platforms.frame_diagnostics import FrameDiagnostics
 from core.systems.scene import Scene, SceneFactory, SceneManager
+from core.world import World
 from resources.core import AssetId, AssetResolver, ResourceDefinition, ResourceManager
 from render.resources import GpuResource
 from render.core.trueviolet_core import CORE_GLSL
@@ -784,10 +785,10 @@ def main():
     )
     bundle = {}
     scene_factory = SceneFactory()
-    scene_factory.register("landscape", lambda payload: Scene(0, name="landscape"))
-    scene_factory.register("planet", lambda payload: Scene(1, name="planet"))
+    scene_factory.register("landscape", lambda payload: Scene(World(name="landscape"), name="landscape"))
+    scene_factory.register("planet", lambda payload: Scene(World(name="planet"), name="planet"))
     scene_manager = SceneManager(scene_factory)
-    scene_manager.set_initial(Scene(0, name="landscape"))
+    scene_manager.set_initial(Scene(World(name="landscape"), name="landscape"))
 
     def create_resources(active_host):
         api = active_host.gl()
@@ -919,7 +920,7 @@ def main():
 
         def toggle_scene(_event):
             active = scene_manager.active_scene
-            target = "planet" if active is not None and active.world == 0 else "landscape"
+            target = "planet" if active is not None and active.world.name == "landscape" else "landscape"
             scene_manager.request_transition(target)
 
         def toggle_grade(_event):
@@ -1000,7 +1001,7 @@ def main():
             graphics['target'].bind()
             api['clear_color'](0.025, 0.035, 0.055, 1.0)
             api['clear'](GL_COLOR_BUFFER_BIT)
-            scene = scene_manager.active_scene.world
+            scene = 0 if scene_manager.active_scene.world.name == 'landscape' else 1
             draw_scene(api, graphics['quad'], scene, graphics['programs'], scene_uniforms, graphics['background'], elapsed)
 
             if use_crt:
