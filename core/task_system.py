@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 from threading import BoundedSemaphore, Lock
 from collections import deque
-from time import perf_counter
+from time import perf_counter, perf_counter_ns
 from collections.abc import Callable
 from typing import Any
 
@@ -79,6 +79,8 @@ class _Task:
         self.result = None
         self.exception = None
         self.started = False
+        self.completed_at_ns = None
+        self.completion_order = None
 
 
 class TaskHandle:
@@ -188,6 +190,7 @@ class TaskSystem:
         self.on_completed = on_completed
         self.on_failed = on_failed
         self.callback_errors: list[Exception] = []
+        self._completion_order = 0
 
     def group(self, *, cancel_on_error: bool = True) -> TaskGroup:
         self._ensure_open()
@@ -347,7 +350,16 @@ class TaskSystem:
         if not handles:
             task.waiting = None
             return _Resume(error=ValueError("Race requires at least one task"))
-        completed = next((handle for handle in handles if handle.done), None)
+        completed = min(
+            (handle for handle in handles if handle.done),
+            key=lambda handle: (
+                handle._task.completed_at_ns
+                if handle._task.completed_at_ns is not None else float("inf"),
+                handle._task.completion_order
+                if handle._task.completion_order is not None else float("inf"),
+            ),
+            default=None,
+        )
         if completed is None:
             return None
         task.waiting = None
@@ -357,6 +369,11 @@ class TaskSystem:
             return _Resume(error=exc)
 
     def _finish(self, task: _Task, state: TaskState) -> None:
+        if task.state in (TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED):
+            return
+        self._completion_order += 1
+        task.completed_at_ns = perf_counter_ns()
+        task.completion_order = self._completion_order
         task.state = state
         handle = TaskHandle(task)
         if task.group is not None:
