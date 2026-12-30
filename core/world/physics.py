@@ -30,6 +30,9 @@ class PhysicsSystem(System):
         for system in world.systems:
             if isinstance(system, CollisionSystem):
                 for hit in system.collisions:
+                    collider_a=hit.entity_a.get_component(BoxCollider)
+                    collider_b=hit.entity_b.get_component(BoxCollider)
+                    if collider_a.is_trigger or collider_b.is_trigger: continue
                     a=hit.entity_a.get_component(RigidBody2D); b=hit.entity_b.get_component(RigidBody2D)
                     if a is None and b is None: continue
                     inv_a=0.0 if a is None or a.is_static else 1.0/a.mass
