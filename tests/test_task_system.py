@@ -215,6 +215,43 @@ class TaskSystemTests(unittest.TestCase):
         finally:
             system.close()
 
+    def test_submit_world_task_applies_result_on_world_owner_thread(self):
+        from core.world import World
+        from core.scheduler import Phase
+
+        world = World()
+        world.initialize()
+        world.start()
+        owner_thread = threading.get_ident()
+        worker_threads = []
+        applied = []
+
+        def load_enemy():
+            worker_threads.append(threading.get_ident())
+            return {"kind": "enemy", "health": 100}
+
+        def create_enemy(target_world, data):
+            applied.append(threading.get_ident())
+            return target_world.create_entity(data["kind"]).id
+
+        handle = self.tasks.submit_world_task(world, load_enemy, create_enemy)
+        try:
+            for _ in range(100):
+                self.tasks.update(0.01)
+                if applied:
+                    break
+                time.sleep(0.005)
+            self.assertEqual(applied, [])
+            world.run_phase(Phase.PRE_UPDATE, 0)
+            self.tasks.update(0)
+            self.assertTrue(handle.done)
+            self.assertEqual(world.entity_count, 1)
+            self.assertEqual(applied, [owner_thread])
+            self.assertNotEqual(worker_threads[0], owner_thread)
+            self.assertEqual(handle.result(), 1)
+        finally:
+            world.dispose()
+
     def test_completion_callback_and_result(self):
         completed = []
         system = TaskSystem(on_completed=lambda handle: completed.append(handle))
