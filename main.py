@@ -844,6 +844,8 @@ def main():
         }
         use_grade = SNES_GRADE
         tube = get_resource('crt')
+        crt_glow_prog = tube.glow_program
+        crt_screen_prog = tube.screen_program
         use_crt = True
         print('Color grade: universal LUT, strength =', color_grade.STRENGTH)
 
