@@ -633,14 +633,14 @@ class CrtPass:
 
 class Background:
     """Фон в логическом разрешении; тонкие линии сохраняются."""
-    def __init__(self, api, quad, w, h, downscale_program=None):
+    def __init__(self, api, quad, image_data, w, h, downscale_program=None):
         self.api = api
         self.target = None
         self.source = 0
         program = downscale_program or 0
         owns_program = downscale_program is None
         (sw, sh, data, tw, th, step, origin_y,
-         self.slack) = scene_landscape.load_source(w, h, PIXEL_SIZE)
+         self.slack) = scene_landscape.load_source(image_data, w, h, PIXEL_SIZE)
         try:
             source = ctypes.c_uint()
             api['gen_textures'](1, ctypes.byref(source))
@@ -712,8 +712,11 @@ def _managed_program(api, vertex_source, fragment_source):
 
 
 def create_resource_manager(api, width, height):
+    from resources.loaders.image_loader import ImageLoader
+
     manager = ResourceManager(AssetResolver(scene_landscape.PROJECT_ROOT))
     manager.loaders.register(_FactoryLoader())
+    manager.loaders.register(ImageLoader())
 
     def define(name, factory, dependencies=()):
         asset_id = AssetId('demo', name)
@@ -730,22 +733,25 @@ def create_resource_manager(api, width, height):
     crt_screen_id = define('shader-crt-screen', lambda: _managed_program(api, VERTEX_SHADER_300, crt.SCREEN))
     lut_id = define('shader-grade-lut', lambda: _managed_program(api, VERTEX_SHADER_300, LUT_FRAGMENT))
     downscale_id = define('shader-background-downscale', lambda: _managed_program(api, VERTEX_SHADER_300, DOWNSCALE_FRAGMENT))
+    image_id = AssetId('demo', 'landscape-source-image')
+    manager.register(ResourceDefinition(
+        image_id, 'resources/background/1000550891.png', 'image'))
     target_id = define('scene-target', lambda: RenderTarget(api, width, height))
-    background_id = define('landscape-background', lambda: Background(api, manager.get(quad_id).value, width, height, manager.get(downscale_id).value), (quad_id, downscale_id))
+    background_id = define('landscape-background', lambda: Background(api, manager.get(quad_id).value, manager.get(image_id), width, height, manager.get(downscale_id).value), (quad_id, downscale_id, image_id))
     grade_id = define('grade-lut', lambda: bake_grade_lut(api, manager.get(quad_id).value, manager.get(lut_id).value), (quad_id, lut_id))
     crt_id = define('crt-pipeline', lambda: CrtPass(api, width, height, glow_program=manager.get(glow_id).value, screen_program=manager.get(crt_screen_id).value), (glow_id, crt_screen_id))
 
     handles = {}
     try:
         for asset_id in (quad_id, landscape_id, planet_id, post_id, glow_id, crt_screen_id, lut_id, downscale_id,
-                         target_id, background_id, grade_id, crt_id):
+                         target_id, image_id, background_id, grade_id, crt_id):
             handles[asset_id] = manager.load(asset_id)
     except BaseException:
         manager.close()
         raise
     return manager, handles, {
         'quad': quad_id, 'landscape': landscape_id, 'planet': planet_id,
-        'post': post_id, 'target': target_id, 'background': background_id,
+        'post': post_id, 'target': target_id, 'image': image_id, 'background': background_id,
         'grade': grade_id, 'crt': crt_id,
     }
 
