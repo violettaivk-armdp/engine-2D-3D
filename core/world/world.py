@@ -74,9 +74,10 @@ class World(Lifecycle):
             return True
 
     def set_parent(self, entity, parent, *, keep_world=False):
+        if parent is not None and (not isinstance(parent, Entity) or parent.world is not self):
+            raise ValueError("Parent must belong to this World")
         entity = self._resolve(entity)
-        parent = self._resolve(parent) if parent is not None else None
-        if entity is None or (parent is not None and parent.world is not self): raise ValueError("Entities must belong to this World")
+        if entity is None: raise ValueError("Entity must belong to this World")
         if parent is entity: raise ValueError("Entity cannot parent itself")
         old_parent = entity.parent
         if old_parent is not None: old_parent.children.remove(entity)
@@ -158,5 +159,21 @@ class World(Lifecycle):
     def step(self, delta_time: float):
         if delta_time < 0: raise ValueError("delta_time must be non-negative")
         count = 0
-        for phase in Phase: count += self.run_phase(phase, delta_time)
+        for phase in (Phase.PRE_UPDATE, Phase.FIXED_UPDATE, Phase.UPDATE, Phase.POST_UPDATE):
+            count += self.run_phase(phase, delta_time)
+        return count
+
+    def advance(self, delta_time: float, *, fixed_delta=1.0 / 60.0, max_substeps=8):
+        if delta_time < 0 or fixed_delta <= 0 or max_substeps <= 0:
+            raise ValueError("Invalid world time-step configuration")
+        if not hasattr(self, "_fixed_accumulator"): self._fixed_accumulator = 0.0
+        if self.state.value != "started": return 0
+        count = self.run_phase(Phase.PRE_UPDATE, delta_time)
+        self._fixed_accumulator += min(delta_time, fixed_delta * max_substeps)
+        steps = min(int(self._fixed_accumulator / fixed_delta), max_substeps)
+        for _ in range(steps):
+            count += self.run_phase(Phase.FIXED_UPDATE, fixed_delta)
+            self._fixed_accumulator -= fixed_delta
+        count += self.run_phase(Phase.UPDATE, delta_time)
+        count += self.run_phase(Phase.POST_UPDATE, delta_time)
         return count
