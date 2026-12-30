@@ -14,8 +14,9 @@ class Scene(Lifecycle, Generic[WorldT]):
 
     def __init__(self, world: WorldT, *, name: str | None = None) -> None:
         super().__init__()
-        if world is None:
-            raise ValueError("Scene requires a World instance")
+        from core.world import World
+        if not isinstance(world, World):
+            raise TypeError("Scene requires a core.world.World instance")
         if name is not None and (not isinstance(name, str) or not name.strip()):
             raise ValueError("Scene name must be a non-empty string")
         self.world = world
@@ -44,13 +45,13 @@ class Scene(Lifecycle, Generic[WorldT]):
         self.on_pause()
 
     def on_world_initialize(self) -> None:
-        """Prepare the owned World before first activation."""
+        self.world.initialize()
 
     def on_activate(self) -> None:
-        """Called whenever the scene becomes active."""
+        self.world.start()
 
     def on_pause(self) -> None:
-        """Called before the scene is paused."""
+        self.world.stop()
 
     def on_dispose(self) -> None:
-        """Release scene-owned world resources."""
+        self.world.dispose()
