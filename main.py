@@ -769,6 +769,8 @@ def draw_scene(api, quad, scene, programs, uniforms, background, t):
 
 
 def main():
+    from core.application import EngineApplication
+
     host = create_application_host(
         HostConfig(
             title='TrueViolet Core | Pixel-perfect mobile',
