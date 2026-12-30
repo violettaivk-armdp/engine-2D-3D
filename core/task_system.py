@@ -4,6 +4,7 @@ from __future__ import annotations
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import Enum
+from threading import BoundedSemaphore, Lock
 from collections.abc import Callable
 from typing import Any
 
@@ -50,6 +51,10 @@ class _Resume:
 
 
 class TaskCancelledError(Exception):
+    pass
+
+
+class BackgroundQueueFullError(RuntimeError):
     pass
 
 
@@ -155,12 +160,18 @@ class TaskGroup:
 class TaskSystem:
     """Runs cooperative generators on frame ticks and blocking work in workers."""
 
-    def __init__(self, *, max_workers: int = 2,
+    def __init__(self, *, max_workers: int = 2, max_pending_background: int = 64,
                  on_completed: Callable[[TaskHandle], None] | None = None,
                  on_failed: Callable[[TaskHandle, BaseException], None] | None = None):
         if max_workers < 1:
             raise ValueError("max_workers must be positive")
+        if max_pending_background < 1:
+            raise ValueError("max_pending_background must be positive")
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="engine-task")
+        self._background_slots = BoundedSemaphore(max_pending_background)
+        self._background_lock = Lock()
+        self._background_in_flight = 0
+        self.max_pending_background = max_pending_background
         self._tasks: list[_Task] = []
         self._closed = False
         self.on_completed = on_completed
@@ -179,9 +190,36 @@ class TaskSystem:
         self._tasks.append(task)
         return TaskHandle(task)
 
+    @property
+    def background_in_flight(self) -> int:
+        with self._background_lock:
+            return self._background_in_flight
+
     def submit_background(self, function: Callable, *args, **kwargs) -> BackgroundOperation:
         self._ensure_open()
-        return BackgroundOperation(self._executor.submit(function, *args, **kwargs))
+        if not callable(function):
+            raise TypeError("function must be callable")
+        if not self._background_slots.acquire(blocking=False):
+            raise BackgroundQueueFullError(
+                f"Background capacity reached ({self.max_pending_background} in-flight operations)"
+            )
+        with self._background_lock:
+            self._background_in_flight += 1
+        try:
+            future = self._executor.submit(function, *args, **kwargs)
+        except BaseException:
+            with self._background_lock:
+                self._background_in_flight -= 1
+            self._background_slots.release()
+            raise
+
+        def release_slot(_future: Future) -> None:
+            with self._background_lock:
+                self._background_in_flight -= 1
+            self._background_slots.release()
+
+        future.add_done_callback(release_slot)
+        return BackgroundOperation(future)
 
     def update(self, delta_time: float) -> None:
         self._ensure_open()
