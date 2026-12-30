@@ -139,8 +139,8 @@ class EngineApplication:
         restored = []
         try:
             for participant in self._graphics_participants:
-                participant.on_graphics_context_restored(context)
                 restored.append(participant)
+                participant.on_graphics_context_restored(context)
         except BaseException as restore_error:
             errors = [restore_error]
             for participant in reversed(restored):
@@ -179,8 +179,8 @@ class EngineApplication:
         restored = []
         try:
             for participant in self._graphics_participants:
-                participant.on_graphics_context_restored(context)
                 restored.append(participant)
+                participant.on_graphics_context_restored(context)
         except BaseException:
             for participant in reversed(restored):
                 participant.on_graphics_context_lost(context)
