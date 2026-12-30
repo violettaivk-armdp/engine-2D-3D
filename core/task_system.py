@@ -5,6 +5,8 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import Enum
 from threading import BoundedSemaphore, Lock
+from collections import deque
+from time import perf_counter
 from collections.abc import Callable
 from typing import Any
 
@@ -161,18 +163,27 @@ class TaskSystem:
     """Runs cooperative generators on frame ticks and blocking work in workers."""
 
     def __init__(self, *, max_workers: int = 2, max_pending_background: int = 64,
+                 max_steps_per_update: int = 256, max_update_time: float | None = 0.004,
                  on_completed: Callable[[TaskHandle], None] | None = None,
                  on_failed: Callable[[TaskHandle, BaseException], None] | None = None):
         if max_workers < 1:
             raise ValueError("max_workers must be positive")
         if max_pending_background < 1:
             raise ValueError("max_pending_background must be positive")
+        if max_steps_per_update < 1:
+            raise ValueError("max_steps_per_update must be positive")
+        if max_update_time is not None and max_update_time <= 0:
+            raise ValueError("max_update_time must be positive or None")
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="engine-task")
         self._background_slots = BoundedSemaphore(max_pending_background)
         self._background_lock = Lock()
         self._background_in_flight = 0
         self.max_pending_background = max_pending_background
-        self._tasks: list[_Task] = []
+        self.max_steps_per_update = max_steps_per_update
+        self.max_update_time = max_update_time
+        self.last_update_steps = 0
+        self.last_update_duration = 0.0
+        self._tasks: deque[_Task] = deque()
         self._closed = False
         self.on_completed = on_completed
         self.on_failed = on_failed
@@ -225,11 +236,22 @@ class TaskSystem:
         self._ensure_open()
         if delta_time < 0:
             raise ValueError("delta_time must be non-negative")
-        for task in tuple(self._tasks):
-            if not task.state in (TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED):
+        started_at = perf_counter()
+        steps = 0
+        remaining = len(self._tasks)
+        terminal = (TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED)
+        while remaining and self._tasks and steps < self.max_steps_per_update:
+            if self.max_update_time is not None and steps and perf_counter() - started_at >= self.max_update_time:
+                break
+            task = self._tasks.popleft()
+            remaining -= 1
+            if task.state not in terminal:
                 self._advance_task(task, delta_time)
-        self._tasks = [task for task in self._tasks if not task.state in
-                       (TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED)]
+                steps += 1
+            if task.state not in terminal:
+                self._tasks.append(task)
+        self.last_update_steps = steps
+        self.last_update_duration = perf_counter() - started_at
 
     def _advance_task(self, task: _Task, delta_time: float) -> None:
         if task.cancel_requested:
