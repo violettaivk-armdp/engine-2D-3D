@@ -34,12 +34,21 @@ class World(Lifecycle):
 
     def create_entity(self, name=None, *, parent=None):
         with self._lock:
+            if parent is not None and (not isinstance(parent, Entity) or parent.world is not self):
+                raise ValueError("Parent must belong to this World")
             entity = Entity(self._next_id, name); self._next_id += 1
             entity.world = self; self._entities[entity.id] = entity
-            if parent is not None: self.set_parent(entity, parent)
-            if self.state.value in ("initialized", "started"):
-                self._initialize_entity(entity)
-                if self.state.value == "started": self._start_entity(entity)
+            try:
+                if parent is not None: self.set_parent(entity, parent)
+                if self.state.value in ("initialized", "started"):
+                    self._initialize_entity(entity)
+                    if self.state.value == "started": self._start_entity(entity)
+            except BaseException:
+                self._entities.pop(entity.id, None)
+                if entity.parent is not None: entity.parent.children.remove(entity)
+                entity.transform.detach()
+                entity.parent = None; entity.world = None
+                raise
             return entity
 
     def get_entity(self, entity_id): return self._entities.get(int(entity_id))
@@ -105,6 +114,8 @@ class World(Lifecycle):
             if self.state.value != "new": component.initialize()
             if self.state.value == "started" and entity.active: component.start()
         except BaseException:
+            try: component.dispose()
+            except BaseException: pass
             entity._components.pop(kind, None); component.entity = None; component.world = None
             raise
         return component
