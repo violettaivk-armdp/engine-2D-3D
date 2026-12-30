@@ -382,7 +382,11 @@ class TaskSystem:
         def pipeline():
             result = yield self.submit_background(function, *args, **kwargs)
             command = world.dispatch(apply, world, result)
-            return (yield BackgroundOperation(command))
+            try:
+                return (yield BackgroundOperation(command))
+            finally:
+                if not command.done():
+                    command.cancel()
 
         return self.spawn(pipeline, name=name or getattr(function, "__name__", "world-task"))
 
