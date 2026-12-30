@@ -181,9 +181,15 @@ class EngineApplication:
             for participant in self._graphics_participants:
                 restored.append(participant)
                 participant.on_graphics_context_restored(context)
-        except BaseException:
+        except BaseException as restore_error:
+            errors = [restore_error]
             for participant in reversed(restored):
-                participant.on_graphics_context_lost(context)
+                try:
+                    participant.on_graphics_context_lost(context)
+                except BaseException as error:
+                    errors.append(error)
+            if len(errors) > 1:
+                raise BaseExceptionGroup("Initial graphics restoration and rollback failed", errors)
             raise
         self._graphics_available = True
 
