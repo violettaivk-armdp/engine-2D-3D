@@ -202,6 +202,13 @@ class EngineApplication:
         if self._closed:
             return
         errors = []
+        if self._graphics_available:
+            context = self._current_graphics_context()
+            for participant in reversed(self._graphics_participants):
+                try:
+                    participant.on_graphics_context_lost(context)
+                except BaseException as error:
+                    errors.append(error)
         for callback in (self._dispose_runtime, self._close_resources, self.host.shutdown):
             try:
                 callback()
